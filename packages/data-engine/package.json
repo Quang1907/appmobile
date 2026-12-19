@@ -1,0 +1,30 @@
+{
+  "name": "@sakura/data-engine",
+  "version": "1.0.0",
+  "type": "module",
+  "main": "./dist/index.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "fetch:kanjivg": "tsx src/scripts/fetchKanjiVg.ts",
+    "validate": "tsx src/scripts/validateData.ts",
+    "seed": "tsx src/seed.ts",
+    "ingest:libraries": "tsx src/ingestLibraries.ts",
+    "translate:vi": "tsx src/translateDatabaseVi.ts",
+    "organize:lessons": "tsx src/organizeCurriculumLessons.ts",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@sakura/shared": "*",
+    "bcryptjs": "^2.4.3",
+    "dotenv": "^16.4.7",
+    "mysql2": "^3.12.0"
+  },
+  "devDependencies": {
+    "@types/bcryptjs": "^2.4.6",
+    "@types/node": "^22.10.5",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.3",
+    "vitest": "^3.0.7"
+  }
+}

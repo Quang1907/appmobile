@@ -1,0 +1,294 @@
+import { useQuery } from '@tanstack/react-query';
+import { useRouter } from 'expo-router';
+import React, { useState } from 'react';
+import { StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import {
+  SakuraButton,
+  SakuraCard,
+  SakuraChip,
+  SakuraScreen,
+  SectionHeader,
+} from '../src/components/SakuraPrimitives';
+import { apiRequest } from '../src/services/api';
+import { useAppStore } from '../src/store/useAppStore';
+import { useSakuraTheme } from '../src/theme/sakuraTheme';
+
+export default function SettingsScreen() {
+  const router = useRouter();
+  const theme = useSakuraTheme();
+  const user = useAppStore((s) => s.user);
+  const accessToken = useAppStore((s) => s.accessToken);
+  const settings = useAppStore((s) => s.settings);
+  const updateSettings = useAppStore((s) => s.updateSettings);
+  const updateUser = useAppStore((s) => s.updateUser);
+  const logout = useAppStore((s) => s.logout);
+
+  const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [upgrading, setUpgrading] = useState(false);
+  const [showDeleteBox, setShowDeleteBox] = useState(false);
+  const [deletePassword, setDeletePassword] = useState('');
+  const [deleting, setDeleting] = useState(false);
+
+  const devicesQuery = useQuery({
+    queryKey: ['user-devices', Boolean(accessToken)],
+    enabled: Boolean(accessToken),
+    queryFn: () =>
+      apiRequest<{
+        devices: Array<{ id: number; device_uid: string; device_name: string; platform: string; last_active_at: string }>;
+      }>('/auth/devices'),
+  });
+
+  const metaQuery = useQuery({
+    queryKey: ['data-sources-meta'],
+    queryFn: () =>
+      apiRequest<{
+        dataSources: Array<{ code: string; name: string; license_name: string; attribution_text: string }>;
+      }>('/jlpt/metadata'),
+  });
+
+  const persistSetting = (patch: Partial<typeof settings>) => {
+    updateSettings(patch);
+    if (accessToken) {
+      apiRequest('/auth/settings', { method: 'PUT', body: patch }).catch(() => {});
+    }
+  };
+
+  const togglePlan = async (targetPlan: 'FREE' | 'PRO') => {
+    if (!accessToken) {
+      router.push('/(auth)/login');
+      return;
+    }
+    setUpgrading(true);
+    try {
+      const res = await apiRequest<{ plan: 'FREE' | 'PRO'; message: string }>('/auth/subscription/upgrade', {
+        method: 'POST',
+        body: { plan: targetPlan },
+      });
+      updateUser({ plan: res.plan });
+      setStatusMsg(res.message);
+    } finally {
+      setUpgrading(false);
+    }
+  };
+
+  const revokeDevice = async (deviceId: number) => {
+    await apiRequest(`/auth/devices/${deviceId}`, { method: 'DELETE' });
+    devicesQuery.refetch();
+  };
+
+  const handleDeleteAccount = async () => {
+    if (!deletePassword.trim()) return;
+    setDeleting(true);
+    try {
+      await apiRequest('/auth/account', { method: 'DELETE', body: { password: deletePassword } });
+      logout();
+      router.replace('/onboarding');
+    } catch (e) {
+      setStatusMsg(`⚠️ ${(e as Error).message}`);
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  return (
+    <SakuraScreen>
+      {statusMsg && (
+        <SakuraCard style={{ marginBottom: 12, backgroundColor: theme.successSoft, borderColor: theme.success }}>
+          <Text style={{ color: theme.text, fontWeight: '700' }}>✅ {statusMsg}</Text>
+        </SakuraCard>
+      )}
+
+      {/* Account & FREE / PRO Plan */}
+      <SectionHeader title="Tài khoản & Gói dịch vụ" />
+      <SakuraCard>
+        {user ? (
+          <>
+            <Text style={{ fontSize: 18, fontWeight: '900', color: theme.text }}>{user.displayName}</Text>
+            <Text style={{ fontSize: 13.5, color: theme.textSecondary }}>{user.email} · Vai trò: {user.role.toUpperCase()}</Text>
+            <View style={[styles.planBox, { backgroundColor: user.plan === 'PRO' ? theme.secondarySoft : theme.primarySoft }]}>
+              <Text style={{ fontSize: 15, fontWeight: '900', color: user.plan === 'PRO' ? theme.secondary : theme.primary }}>
+                Gói hiện tại: SAKURA {user.plan}
+              </Text>
+              <Text style={{ fontSize: 12.5, color: theme.textSecondary, marginTop: 4 }}>
+                {user.plan === 'PRO'
+                  ? 'Đã mở khóa toàn bộ gói Offline N5–N1, 250 lượt AI Teacher/ngày và luyện phát âm nâng cao.'
+                  : 'Gói FREE bao gồm học cơ bản N5–N1, gói Offline N5 và 15 lượt AI Teacher/ngày.'}
+              </Text>
+            </View>
+            <View style={{ flexDirection: 'row', gap: 10, marginTop: 12 }}>
+              {user.plan === 'FREE' ? (
+                <SakuraButton title="Nâng cấp SAKURA PRO" icon="diamond" loading={upgrading} onPress={() => togglePlan('PRO')} style={{ flex: 1 }} />
+              ) : (
+                <SakuraButton title="Chuyển về FREE" variant="outline" loading={upgrading} onPress={() => togglePlan('FREE')} style={{ flex: 1 }} />
+              )}
+              <SakuraButton
+                title="Đăng xuất"
+                icon="log-out-outline"
+                variant="danger"
+                onPress={() => {
+                  logout();
+                  router.replace('/(auth)/login');
+                }}
+                style={{ flex: 1 }}
+              />
+            </View>
+          </>
+        ) : (
+          <View style={{ gap: 10 }}>
+            <Text style={{ color: theme.textSecondary }}>Bạn đang dùng ở chế độ khách. Đăng nhập để đồng bộ tiến độ giữa iOS, Android và Web.</Text>
+            <SakuraButton title="Đăng nhập / Đăng ký" icon="log-in" onPress={() => router.push('/(auth)/login')} />
+          </View>
+        )}
+      </SakuraCard>
+
+      {/* Theme & Sakura Animations */}
+      <SectionHeader title="Giao diện Sakura & Hiệu ứng" />
+      <SakuraCard>
+        <Text style={{ fontSize: 13.5, fontWeight: '700', color: theme.text, marginBottom: 8 }}>Chế độ hiển thị (Light / Dark Mode):</Text>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
+          {[
+            { k: 'light', l: '☀️ Light Mode (Sakura Pastel)' },
+            { k: 'dark', l: '🌙 Dark Mode (Đêm Hoa Đào)' },
+            { k: 'system', l: '📱 Theo hệ thống' },
+          ].map((m) => (
+            <SakuraChip
+              key={m.k}
+              label={m.l}
+              active={settings.themeMode === m.k}
+              onPress={() => persistSetting({ themeMode: m.k as 'light' | 'dark' | 'system' })}
+            />
+          ))}
+        </View>
+
+        <View style={styles.switchRow}>
+          <View style={{ flex: 1 }}>
+            <Text style={{ fontSize: 14, fontWeight: '700', color: theme.text }}>Hiệu ứng cánh hoa anh đào bay</Text>
+            <Text style={{ fontSize: 12, color: theme.textMuted }}>Tắt nếu muốn tối ưu tối đa độ tập trung khi đọc dài</Text>
+          </View>
+          <Switch
+            value={settings.enableSakuraAnimation}
+            onValueChange={(v) => persistSetting({ enableSakuraAnimation: v })}
+            trackColor={{ true: theme.primary }}
+          />
+        </View>
+
+        <Text style={{ fontSize: 13.5, fontWeight: '700', color: theme.text, marginTop: 12, marginBottom: 6 }}>
+          Tốc độ đọc phát âm mặc định:
+        </Text>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
+          {[0.7, 0.85, 1.0, 1.15].map((sp) => (
+            <SakuraChip
+              key={sp}
+              label={`${sp}x`}
+              color={theme.secondary}
+              active={Math.abs(settings.audioSpeed - sp) < 0.05}
+              onPress={() => persistSetting({ audioSpeed: sp })}
+            />
+          ))}
+        </View>
+      </SakuraCard>
+
+      {/* Offline Shortcut */}
+      <SectionHeader title="Dữ liệu Offline & Thiết bị đồng bộ" />
+      <SakuraCard>
+        <SakuraButton title="Mở Trình quản lý tải Offline N5–N1 & Đồng bộ" icon="cloud-download" onPress={() => router.push('/offline')} />
+
+        {(devicesQuery.data?.devices ?? []).length > 0 && (
+          <View style={{ marginTop: 14 }}>
+            <Text style={{ fontSize: 13, fontWeight: '800', color: theme.textSecondary, marginBottom: 8 }}>
+              Thiết bị đang liên kết tài khoản:
+            </Text>
+            {devicesQuery.data!.devices.map((d) => (
+              <View key={d.id} style={[styles.devRow, { borderColor: theme.border }]}>
+                <View style={{ flex: 1 }}>
+                  <Text style={{ fontSize: 14, fontWeight: '800', color: theme.text }}>
+                    {d.device_name} ({d.platform.toUpperCase()})
+                  </Text>
+                  <Text style={{ fontSize: 11.5, color: theme.textMuted }}>UID: {d.device_uid}</Text>
+                </View>
+                <SakuraButton title="Gỡ" variant="ghost" onPress={() => revokeDevice(d.id)} style={{ paddingVertical: 5, paddingHorizontal: 10 }} />
+              </View>
+            ))}
+          </View>
+        )}
+      </SakuraCard>
+
+      {/* Open-Source Data Attribution & Licenses */}
+      <SectionHeader title="Pháp lý, Quản trị & Bản quyền dữ liệu" />
+      <SakuraCard>
+        <View style={{ flexDirection: 'row', gap: 10, marginBottom: 14 }}>
+          <SakuraButton
+            title="Quyền riêng tư & Điều khoản"
+            icon="shield-checkmark-outline"
+            variant="outline"
+            onPress={() => router.push('/legal')}
+            style={{ flex: 1, paddingVertical: 9 }}
+          />
+          {user?.role === 'admin' && (
+            <SakuraButton
+              title="Bảng quản trị Admin"
+              icon="construct"
+              variant="secondary"
+              onPress={() => router.push('/admin')}
+              style={{ flex: 1, paddingVertical: 9 }}
+            />
+          )}
+        </View>
+
+        {(metaQuery.data?.dataSources ?? []).map((ds) => (
+          <View key={ds.code} style={{ marginBottom: 10 }}>
+            <Text style={{ fontSize: 13.5, fontWeight: '800', color: theme.text }}>
+              {ds.name} · <Text style={{ color: theme.primary }}>{ds.license_name}</Text>
+            </Text>
+            <Text style={{ fontSize: 12, color: theme.textSecondary, marginTop: 2 }}>{ds.attribution_text}</Text>
+          </View>
+        ))}
+
+        {user && user.role !== 'admin' && (
+          <View style={{ marginTop: 14, paddingTop: 14, borderTopWidth: 1, borderTopColor: theme.border }}>
+            {!showDeleteBox ? (
+              <SakuraButton
+                title="Xóa tài khoản & toàn bộ dữ liệu vĩnh viễn"
+                icon="trash-outline"
+                variant="ghost"
+                onPress={() => setShowDeleteBox(true)}
+              />
+            ) : (
+              <View style={{ gap: 8 }}>
+                <Text style={{ fontSize: 13, fontWeight: '700', color: theme.danger }}>
+                  ⚠️ Hành động này sẽ xóa vĩnh viễn tài khoản và toàn bộ tiến độ học tập. Nhập mật khẩu để xác nhận:
+                </Text>
+                <TextInput
+                  value={deletePassword}
+                  onChangeText={setDeletePassword}
+                  secureTextEntry
+                  placeholder="Nhập mật khẩu hiện tại"
+                  placeholderTextColor={theme.textMuted}
+                  style={{
+                    borderWidth: 1.5,
+                    borderColor: theme.danger,
+                    borderRadius: 12,
+                    paddingHorizontal: 12,
+                    paddingVertical: 10,
+                    color: theme.text,
+                    backgroundColor: theme.inputBg,
+                  }}
+                />
+                <View style={{ flexDirection: 'row', gap: 10 }}>
+                  <SakuraButton title="Hủy" variant="outline" onPress={() => setShowDeleteBox(false)} style={{ flex: 1 }} />
+                  <SakuraButton title="Xóa vĩnh viễn" variant="danger" loading={deleting} onPress={handleDeleteAccount} style={{ flex: 1 }} />
+                </View>
+              </View>
+            )}
+          </View>
+        )}
+      </SakuraCard>
+    </SakuraScreen>
+  );
+}
+
+const styles = StyleSheet.create({
+  planBox: { padding: 12, borderRadius: 12, marginTop: 10 },
+  switchRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 14 },
+  devRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 8, borderBottomWidth: 1 },
+});

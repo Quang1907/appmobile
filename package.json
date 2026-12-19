@@ -1,0 +1,33 @@
+{
+  "name": "sakura-japanese",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Sakura Japanese - Cross-platform JLPT N5-N1 Japanese learning ecosystem (iOS, Android, Web)",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present",
+    "build:shared": "npm run build --workspace=@sakura/shared",
+    "build:data": "npm run build --workspace=@sakura/data-engine",
+    "build:backend": "npm run build --workspace=@sakura/backend",
+    "build:web": "npm run build:web --workspace=@sakura/mobile",
+    "db:migrate": "npm run db:migrate --workspace=@sakura/backend",
+    "db:seed": "npm run seed --workspace=@sakura/data-engine",
+    "db:ingest:libraries": "npm run ingest:libraries --workspace=@sakura/data-engine",
+    "db:translate:vi": "npm run translate:vi --workspace=@sakura/data-engine",
+    "db:organize:lessons": "npm run organize:lessons --workspace=@sakura/data-engine",
+    "dev:backend": "npm run dev --workspace=@sakura/backend",
+    "dev:mobile": "npm run start --workspace=@sakura/mobile",
+    "dev:web": "npm run web --workspace=@sakura/mobile"
+  },
+  "engines": {
+    "node": ">=20.0.0",
+    "npm": ">=10.0.0"
+  },
+  "overrides": {
+    "expo": "~58.1.4"
+  }
+}

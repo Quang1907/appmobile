@@ -1,0 +1,16 @@
+node_modules/
+dist/
+build/
+.expo/
+.local-mysql/
+.env
+.env.local
+.env.*.local
+*.log
+.DS_Store
+coverage/
+apps/mobile/dist/
+apps/mobile/web-build/
+apps/mobile/ios/
+apps/mobile/android/
+packages/data-engine/cache/

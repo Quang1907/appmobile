@@ -1,0 +1,58 @@
+export interface RadicalSeed {
+  radicalNumber: number;
+  characterJa: string;
+  variantForms: string | null;
+  nameVi: string;
+  nameJa: string;
+  meaningVi: string;
+  meaningEn: string;
+  strokeCount: number;
+  positionHint: string;
+  mnemonicVi: string;
+}
+
+export const RADICALS: RadicalSeed[] = [
+  { radicalNumber: 1, characterJa: '一', variantForms: null, nameVi: 'Bộ Nhất', nameJa: 'いち', meaningVi: 'Một, mặt đất, bầu trời', meaningEn: 'one', strokeCount: 1, positionHint: 'Trên / Dưới', mnemonicVi: 'Một nét ngang tượng trưng cho số 1 hoặc ranh giới trời – đất.' },
+  { radicalNumber: 9, characterJa: '人', variantForms: '亻', nameVi: 'Bộ Nhân', nameJa: 'ひと・にんべん', meaningVi: 'Con người', meaningEn: 'person', strokeCount: 2, positionHint: 'Trái (亻) / Độc lập', mnemonicVi: 'Hình dáng một người đang đứng bước đi bằng hai chân; khi đứng bên trái thu gọn thành 亻.' },
+  { radicalNumber: 18, characterJa: '刀', variantForms: '刂', nameVi: 'Bộ Đao', nameJa: 'かたな・りっとう', meaningVi: 'Con dao, cắt', meaningEn: 'knife, sword', strokeCount: 2, positionHint: 'Phải (刂)', mnemonicVi: 'Lưỡi dao sắc; đứng bên phải viết gọn thành hai nét sổ 刂.' },
+  { radicalNumber: 19, characterJa: '力', variantForms: null, nameVi: 'Bộ Lực', nameJa: 'ちから', meaningVi: 'Sức mạnh, nỗ lực', meaningEn: 'power, strength', strokeCount: 2, positionHint: 'Phải / Dưới', mnemonicVi: 'Hình bắp tay cuồn cuộn gồng sức mạnh (xuất hiện trong 勉, 動, 働).' },
+  { radicalNumber: 30, characterJa: '口', variantForms: null, nameVi: 'Bộ Khẩu', nameJa: 'くち・くちへん', meaningVi: 'Cái miệng, lời nói', meaningEn: 'mouth', strokeCount: 3, positionHint: 'Trái / Dưới / Trong', mnemonicVi: 'Khung vuông mở như cái miệng đang nói hoặc ăn.' },
+  { radicalNumber: 32, characterJa: '土', variantForms: null, nameVi: 'Bộ Thổ', nameJa: 'つち・つちへん', meaningVi: 'Đất đai', meaningEn: 'earth, soil', strokeCount: 3, positionHint: 'Trái / Dưới', mnemonicVi: 'Cây chữ thập mọc lên từ mặt đất dài bên dưới.' },
+  { radicalNumber: 37, characterJa: '大', variantForms: null, nameVi: 'Bộ Đại', nameJa: 'だい', meaningVi: 'To lớn', meaningEn: 'big, large', strokeCount: 3, positionHint: 'Trên / Dưới', mnemonicVi: 'Một người (人) dang rộng hai tay thể hiện sự to lớn.' },
+  { radicalNumber: 38, characterJa: '女', variantForms: null, nameVi: 'Bộ Nữ', nameJa: 'おんな・おんなへん', meaningVi: 'Phụ nữ', meaningEn: 'woman', strokeCount: 3, positionHint: 'Trái / Dưới', mnemonicVi: 'Dáng người phụ nữ ngồi dịu dàng, thanh thoát.' },
+  { radicalNumber: 39, characterJa: '子', variantForms: null, nameVi: 'Bộ Tử', nameJa: 'こ・こへん', meaningVi: 'Trẻ em, con cái', meaningEn: 'child', strokeCount: 3, positionHint: 'Dưới / Trái', mnemonicVi: 'Em bé dang hai tay đòi bế (có trong 学: đứa trẻ dưới mái trường).' },
+  { radicalNumber: 40, characterJa: '宀', variantForms: null, nameVi: 'Bộ Miên', nameJa: 'うかんむり', meaningVi: 'Mái nhà', meaningEn: 'roof', strokeCount: 3, positionHint: 'Trên (Mái)', mnemonicVi: 'Hình mái nhà che chở bên trên (xuất hiện trong 定, 家, 安).' },
+  { radicalNumber: 46, characterJa: '山', variantForms: null, nameVi: 'Bộ Sơn', nameJa: 'やま・やまへん', meaningVi: 'Ngọn núi', meaningEn: 'mountain', strokeCount: 3, positionHint: 'Trái / Trên', mnemonicVi: 'Ba đỉnh núi nhấp nhô, đỉnh giữa cao nhất.' },
+  { radicalNumber: 47, characterJa: '川', variantForms: '巛', nameVi: 'Bộ Xuyên', nameJa: 'かわ', meaningVi: 'Dòng sông', meaningEn: 'river', strokeCount: 3, positionHint: 'Độc lập / Trên', mnemonicVi: 'Ba dòng nước chảy song song tạo thành con sông.' },
+  { radicalNumber: 57, characterJa: '弓', variantForms: null, nameVi: 'Bộ Cung', nameJa: 'ゆみ・ゆみへん', meaningVi: 'Cây cung', meaningEn: 'bow', strokeCount: 3, positionHint: 'Trái', mnemonicVi: 'Hình cây cung uốn cong căng dây (có trong 強: mạnh mẽ).' },
+  { radicalNumber: 60, characterJa: '彳', variantForms: null, nameVi: 'Bộ Xích', nameJa: 'ぎょうにんべん', meaningVi: 'Bước chân đi', meaningEn: 'step, stride', strokeCount: 3, positionHint: 'Trái', mnemonicVi: 'Dấu bước chân đi trên đường (có trong 行, 待, 後).' },
+  { radicalNumber: 61, characterJa: '心', variantForms: '忄, ⺗', nameVi: 'Bộ Tâm', nameJa: 'こころ・りっしんべん', meaningVi: 'Trái tim, cảm xúc', meaningEn: 'heart, mind', strokeCount: 4, positionHint: 'Trái (忄) / Dưới', mnemonicVi: 'Trái tim và cảm xúc nội tâm (có trong 思, 必, 慎).' },
+  { radicalNumber: 64, characterJa: '手', variantForms: '扌', nameVi: 'Bộ Thủ', nameJa: 'て・てへん', meaningVi: 'Bàn tay, thao tác', meaningEn: 'hand', strokeCount: 4, positionHint: 'Trái (扌) / Độc lập', mnemonicVi: 'Bàn tay cầm nắm; đứng bên trái viết thành 扌 (có trong 持, 把, 握).' },
+  { radicalNumber: 70, characterJa: '方', variantForms: null, nameVi: 'Bộ Phương', nameJa: 'ほう・かたへん', meaningVi: 'Phương hướng', meaningEn: 'direction, square', strokeCount: 4, positionHint: 'Trái', mnemonicVi: 'La bàn chỉ phương hướng (xuất hiện trong 旅: du lịch).' },
+  { radicalNumber: 72, characterJa: '日', variantForms: null, nameVi: 'Bộ Nhật', nameJa: 'ひ・にちへん', meaningVi: 'Mặt trời, ngày', meaningEn: 'sun, day', strokeCount: 4, positionHint: 'Trái / Trên', mnemonicVi: 'Vầng mặt trời sáng rực (có trong 明, 時, 映).' },
+  { radicalNumber: 74, characterJa: '月', variantForms: null, nameVi: 'Bộ Nguyệt', nameJa: 'つき・にくづき', meaningVi: 'Mặt trăng, tháng, cơ thể', meaningEn: 'moon, month', strokeCount: 4, positionHint: 'Trái / Phải', mnemonicVi: 'Trăng lưỡi liềm trên bầu trời (ghép 日+月 thành 明: sáng rõ).' },
+  { radicalNumber: 75, characterJa: '木', variantForms: null, nameVi: 'Bộ Mộc', nameJa: 'き・きへん', meaningVi: 'Cây cối, gỗ', meaningEn: 'tree, wood', strokeCount: 4, positionHint: 'Trái / Dưới', mnemonicVi: 'Thân cây thẳng đứng có tán cành và rễ tỏa hai bên (có trong 校, 楽, 検).' },
+  { radicalNumber: 85, characterJa: '水', variantForms: '氵', nameVi: 'Bộ Thủy', nameJa: 'みず・さんずい', meaningVi: 'Nước, chất lỏng', meaningEn: 'water', strokeCount: 4, positionHint: 'Trái (氵)', mnemonicVi: 'Ba giọt nước 氵 bắn lên ở bên trái (có trong 泳, 決, 準).' },
+  { radicalNumber: 86, characterJa: '火', variantForms: '灬', nameVi: 'Bộ Hỏa', nameJa: 'ひ・れっか', meaningVi: 'Ngọn lửa, sức nóng', meaningEn: 'fire', strokeCount: 4, positionHint: 'Trái / Dưới (灬)', mnemonicVi: 'Ngọn lửa cháy bập bùng với tia lửa hai bên.' },
+  { radicalNumber: 96, characterJa: '王', variantForms: '玉', nameVi: 'Bộ Ngọc / Vương', nameJa: 'たまへん', meaningVi: 'Viên ngọc, vua', meaningEn: 'jade, king', strokeCount: 4, positionHint: 'Trái', mnemonicVi: 'Ba tầng trời–người–đất nối bằng trục dọc (có trong 理: đạo lý).' },
+  { radicalNumber: 100, characterJa: '生', variantForms: null, nameVi: 'Bộ Sinh', nameJa: 'うまれる', meaningVi: 'Sự sống, sinh ra', meaningEn: 'life, birth', strokeCount: 5, positionHint: 'Độc lập', mnemonicVi: 'Mầm non vươn lên từ mặt đất (土).' },
+  { radicalNumber: 102, characterJa: '田', variantForms: null, nameVi: 'Bộ Điền', nameJa: 'た・たへん', meaningVi: 'Ruộng đồng', meaningEn: 'rice field', strokeCount: 5, positionHint: 'Trên / Trái', mnemonicVi: 'Thửa ruộng chia thành bốn ô vuông ngay ngắn (có trong 画).' },
+  { radicalNumber: 109, characterJa: '目', variantForms: null, nameVi: 'Bộ Mục', nameJa: 'め・めへん', meaningVi: 'Con mắt, nhìn', meaningEn: 'eye', strokeCount: 5, positionHint: 'Trái / Trên', mnemonicVi: 'Con mắt dựng đứng có hai mí và tròng mắt (có trong 見, 着).' },
+  { radicalNumber: 118, characterJa: '竹', variantForms: '⺮', nameVi: 'Bộ Trúc', nameJa: 'たけかんむり', meaningVi: 'Cây tre', meaningEn: 'bamboo', strokeCount: 6, positionHint: 'Trên', mnemonicVi: 'Hai cành lá tre rủ xuống.' },
+  { radicalNumber: 119, characterJa: '米', variantForms: null, nameVi: 'Bộ Mễ', nameJa: 'こめ・こめへん', meaningVi: 'Hạt gạo', meaningEn: 'rice', strokeCount: 6, positionHint: 'Trái', mnemonicVi: 'Hạt gạo trắng tỏa hương (có trong 料: nguyên liệu, nấu ăn).' },
+  { radicalNumber: 120, characterJa: '糸', variantForms: '糹', nameVi: 'Bộ Mịch', nameJa: 'いとへん', meaningVi: 'Sợi tơ, kết nối', meaningEn: 'silk, thread', strokeCount: 6, positionHint: 'Trái', mnemonicVi: 'Cuộn sợi tơ xoắn liền mạch (có trong 続: tiếp tục, 練: luyện tập).' },
+  { radicalNumber: 128, characterJa: '耳', variantForms: null, nameVi: 'Bộ Nhĩ', nameJa: 'みみ・みみへん', meaningVi: 'Cái tai, lắng nghe', meaningEn: 'ear', strokeCount: 6, positionHint: 'Trái / Trong', mnemonicVi: 'Vành tai lắng nghe âm thanh (đặt trong cổng 門 thành 聞: nghe).' },
+  { radicalNumber: 140, characterJa: '艸', variantForms: '艹', nameVi: 'Bộ Thảo', nameJa: 'くさかんむり', meaningVi: 'Cỏ cây, thực vật', meaningEn: 'grass, plant', strokeCount: 3, positionHint: 'Trên (艹)', mnemonicVi: 'Hai mầm cỏ xanh mọc trên mặt đất (có trong 花, 著).' },
+  { radicalNumber: 145, characterJa: '衣', variantForms: '衤', nameVi: 'Bộ Y', nameJa: 'ころもへん', meaningVi: 'Quần áo', meaningEn: 'clothes', strokeCount: 6, positionHint: 'Trái (衤) / Dưới', mnemonicVi: 'Áo choàng có cổ và hai vạt (có trong 複: phức hợp).' },
+  { radicalNumber: 147, characterJa: '見', variantForms: null, nameVi: 'Bộ Kiến', nameJa: 'みる', meaningVi: 'Nhìn thấy', meaningEn: 'see', strokeCount: 7, positionHint: 'Độc lập / Phải', mnemonicVi: 'Con mắt (目) đứng trên hai chân người (儿) đi quan sát thế giới.' },
+  { radicalNumber: 149, characterJa: '言', variantForms: '訁', nameVi: 'Bộ Ngôn', nameJa: 'ごんべん', meaningVi: 'Lời nói, ngôn ngữ', meaningEn: 'speech, word', strokeCount: 7, positionHint: 'Trái', mnemonicVi: 'Sóng âm phát ra từ miệng (口) – xuất hiện trong 話, 読, 調, 説, 討.' },
+  { radicalNumber: 154, characterJa: '貝', variantForms: null, nameVi: 'Bộ Bối', nameJa: 'かい・かいへん', meaningVi: 'Vỏ sò, tiền bạc', meaningEn: 'shell, money', strokeCount: 7, positionHint: 'Dưới / Trái', mnemonicVi: 'Vỏ sò xưa từng dùng làm tiền tệ (có trong 買: mua).' },
+  { radicalNumber: 157, characterJa: '足', variantForms: '⻊', nameVi: 'Bộ Túc', nameJa: 'あし・あしへん', meaningVi: 'Bàn chân, bước đi', meaningEn: 'foot', strokeCount: 7, positionHint: 'Trái / Độc lập', mnemonicVi: 'Đầu gối và bàn chân bước tiến về phía trước.' },
+  { radicalNumber: 159, characterJa: '車', variantForms: null, nameVi: 'Bộ Xa', nameJa: 'くるまへん', meaningVi: 'Xe cộ, bánh xe', meaningEn: 'cart, car', strokeCount: 7, positionHint: 'Trái / Trong', mnemonicVi: 'Nhìn từ trên xuống một chiếc xe có trục và hai bánh (có trong 運, 転).' },
+  { radicalNumber: 162, characterJa: '辵', variantForms: '⻌, 辶', nameVi: 'Bộ Sước', nameJa: 'しんにょう', meaningVi: 'Con đường, di chuyển', meaningEn: 'walk, road', strokeCount: 3, positionHint: 'Bao trái–dưới (辶)', mnemonicVi: 'Con đường uốn lượn trải dài (có trong 運: vận chuyển, 道, 通).' },
+  { radicalNumber: 167, characterJa: '金', variantForms: '釒', nameVi: 'Bộ Kim', nameJa: 'かねへん', meaningVi: 'Kim loại, vàng, tiền', meaningEn: 'metal, gold', strokeCount: 8, positionHint: 'Trái / Độc lập', mnemonicVi: 'Mỏ vàng lấp lánh nằm dưới mái núi.' },
+  { radicalNumber: 169, characterJa: '門', variantForms: null, nameVi: 'Bộ Môn', nameJa: 'もんがまえ', meaningVi: 'Cánh cổng', meaningEn: 'gate', strokeCount: 8, positionHint: 'Bao ngoài', mnemonicVi: 'Hai cánh cổng lớn mở ra (日 ở giữa cổng là 間: khoảng thời gian/không gian).' },
+  { radicalNumber: 180, characterJa: '音', variantForms: null, nameVi: 'Bộ Âm', nameJa: 'おと', meaningVi: 'Âm thanh', meaningEn: 'sound', strokeCount: 9, positionHint: 'Trái / Độc lập', mnemonicVi: 'Đứng (立) trên mặt trời (日) cất tiếng hát vang (音).' },
+  { radicalNumber: 184, characterJa: '食', variantForms: '飠, 𩙿', nameVi: 'Bộ Thực', nameJa: 'しょくへん', meaningVi: 'Thức ăn, ăn uống', meaningEn: 'eat, food', strokeCount: 9, positionHint: 'Trái / Độc lập', mnemonicVi: 'Mái nhà che bát cơm ngon lành (có trong 食: ăn, 飲: uống).' },
+  { radicalNumber: 187, characterJa: '馬', variantForms: null, nameVi: 'Bộ Mã', nameJa: 'うまへん', meaningVi: 'Con ngựa', meaningEn: 'horse', strokeCount: 10, positionHint: 'Trái', mnemonicVi: 'Chú ngựa phi nước đại với bốn vó (có trong 験: kiểm nghiệm).' },
+];

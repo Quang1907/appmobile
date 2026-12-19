@@ -1,0 +1,19 @@
+{
+  "name": "Sakura Japanese – Học Tiếng Nhật JLPT N5–N1",
+  "short_name": "Sakura JP",
+  "description": "Ứng dụng học tiếng Nhật đa nền tảng JLPT N5–N1: chia thể, ghép từ vựng với ngữ pháp, luyện viết KanjiVG và AI Teacher.",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "theme_color": "#FF8FAB",
+  "background_color": "#FFF5F8",
+  "lang": "vi",
+  "icons": [
+    {
+      "src": "/icon.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
