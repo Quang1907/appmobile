@@ -12,6 +12,9 @@
     "ingest:libraries": "tsx src/ingestLibraries.ts",
     "translate:vi": "tsx src/translateDatabaseVi.ts",
     "organize:lessons": "tsx src/organizeCurriculumLessons.ts",
+    "compile:grammar": "tsx src/compileOpenJlptGrammar.ts",
+    "ingest:sentences": "tsx src/ingestLessonSentences.ts",
+    "ingest:writing": "tsx src/ingestMassiveWritingData.ts",
     "test": "vitest run"
   },
   "dependencies": {

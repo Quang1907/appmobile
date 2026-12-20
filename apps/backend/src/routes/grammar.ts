@@ -225,6 +225,7 @@ grammarRouter.get('/', optionalAuth, async (req, res, next) => {
     const userId = req.user?.id ?? 0;
     const rows = await queryRows(
       `SELECT g.id, g.slug, g.title_ja, g.title_romaji, g.meaning_vi, g.meaning_en, g.summary_vi,
+              g.nuance_vi, g.exceptions_vi,
               jl.code AS jlpt_code, ls.id AS lesson_id, ls.lesson_number, ls.title_vi AS lesson_title_vi,
               (SELECT COUNT(*) FROM grammar_compatibility gc WHERE gc.grammar_id = g.id) AS rule_count,
               COALESCE(gp.status, 'new') AS study_status,
@@ -234,7 +235,7 @@ grammarRouter.get('/', optionalAuth, async (req, res, next) => {
        LEFT JOIN lessons ls ON ls.id = g.lesson_id
        LEFT JOIN grammar_progress gp ON gp.grammar_id = g.id AND gp.user_id = ?
        WHERE ${conds.join(' AND ')}
-       ORDER BY jl.sort_order ASC, g.sort_order ASC`,
+       ORDER BY jl.sort_order ASC, COALESCE(ls.lesson_number, 999) ASC, g.sort_order ASC, g.id ASC`,
       [userId, ...params]
     );
 
@@ -248,6 +249,8 @@ grammarRouter.get('/', optionalAuth, async (req, res, next) => {
         meaningVi: r.meaning_vi,
         meaningEn: r.meaning_en,
         summaryVi: r.summary_vi,
+        nuanceVi: r.nuance_vi ? String(r.nuance_vi) : null,
+        exceptionsVi: r.exceptions_vi ? String(r.exceptions_vi) : null,
         jlptCode: r.jlpt_code,
         lessonId: r.lesson_id ? Number(r.lesson_id) : null,
         lessonNumber: r.lesson_number ? Number(r.lesson_number) : null,

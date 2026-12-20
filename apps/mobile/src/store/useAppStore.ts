@@ -23,6 +23,7 @@ export interface AppSettings extends DisplayVisibilitySettings {
   themeMode: 'light' | 'dark' | 'system';
   enableSakuraAnimation: boolean;
   audioSpeed: number;
+  audioVoiceId: string | null;
   dailyGoalMinutes: number;
   reminderEnabled: boolean;
   reminderTime: string;
@@ -40,6 +41,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   showAudio: true,
   showExample: true,
   audioSpeed: 1.0,
+  audioVoiceId: null,
   dailyGoalMinutes: 20,
   reminderEnabled: true,
   reminderTime: '20:00',

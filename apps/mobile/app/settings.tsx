@@ -1,7 +1,8 @@
+import { Ionicons } from '@expo/vector-icons';
 import { useQuery } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
-import React, { useState } from 'react';
-import { StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import React, { useCallback, useEffect, useState } from 'react';
+import { Pressable, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import {
   SakuraButton,
   SakuraCard,
@@ -10,6 +11,11 @@ import {
   SectionHeader,
 } from '../src/components/SakuraPrimitives';
 import { apiRequest } from '../src/services/api';
+import {
+  getAvailableJapaneseVoices,
+  speakJapanese,
+  type JapaneseVoiceOption,
+} from '../src/services/speech';
 import { useAppStore } from '../src/store/useAppStore';
 import { useSakuraTheme } from '../src/theme/sakuraTheme';
 
@@ -28,6 +34,22 @@ export default function SettingsScreen() {
   const [showDeleteBox, setShowDeleteBox] = useState(false);
   const [deletePassword, setDeletePassword] = useState('');
   const [deleting, setDeleting] = useState(false);
+  const [voices, setVoices] = useState<JapaneseVoiceOption[]>([]);
+  const [loadingVoices, setLoadingVoices] = useState(false);
+
+  const loadVoices = useCallback(async () => {
+    setLoadingVoices(true);
+    try {
+      const list = await getAvailableJapaneseVoices();
+      setVoices(list);
+    } finally {
+      setLoadingVoices(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadVoices();
+  }, [loadVoices]);
 
   const devicesQuery = useQuery({
     queryKey: ['user-devices', Boolean(accessToken)],
@@ -186,6 +208,99 @@ export default function SettingsScreen() {
             />
           ))}
         </View>
+
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 14, marginBottom: 6 }}>
+          <Text style={{ fontSize: 13.5, fontWeight: '700', color: theme.text }}>
+            Giọng đọc tiếng Nhật ({voices.length} giọng có sẵn):
+          </Text>
+          <Pressable onPress={loadVoices} style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+            <Ionicons name="refresh" size={14} color={theme.primary} />
+            <Text style={{ fontSize: 12, fontWeight: '700', color: theme.primary }}>
+              {loadingVoices ? 'Đang tải...' : 'Tải lại'}
+            </Text>
+          </Pressable>
+        </View>
+
+        <View style={{ gap: 6 }}>
+          <Pressable
+            onPress={() => {
+              persistSetting({ audioVoiceId: null });
+              speakJapanese('こんにちは！桜ジャパニーズへようこそ。', { voiceId: null, rate: settings.audioSpeed });
+            }}
+            style={[
+              styles.voiceRow,
+              {
+                backgroundColor: !settings.audioVoiceId ? theme.primarySoft : theme.cardElevated,
+                borderColor: !settings.audioVoiceId ? theme.primary : theme.border,
+              },
+            ]}
+          >
+            <View style={{ flex: 1 }}>
+              <Text style={{ fontSize: 13.5, fontWeight: '800', color: theme.text }}>
+                🌸 Tự động (Giọng Nhật mặc định hệ thống)
+              </Text>
+              <Text style={{ fontSize: 11.5, color: theme.textMuted }}>
+                Tự chọn giọng ja-JP tốt nhất trên thiết bị / trình duyệt
+              </Text>
+            </View>
+            {!settings.audioVoiceId && <Ionicons name="checkmark-circle" size={18} color={theme.primary} />}
+          </Pressable>
+
+          {voices.map((v) => {
+            const active = settings.audioVoiceId === v.id;
+            return (
+              <View
+                key={v.id}
+                style={[
+                  styles.voiceRow,
+                  {
+                    backgroundColor: active ? theme.primarySoft : theme.cardElevated,
+                    borderColor: active ? theme.primary : theme.border,
+                  },
+                ]}
+              >
+                <Pressable
+                  onPress={() => {
+                    persistSetting({ audioVoiceId: v.id });
+                    speakJapanese('こんにちは！桜ジャパニーズで楽しく勉強しましょう。', {
+                      voiceId: v.id,
+                      rate: settings.audioSpeed,
+                    });
+                  }}
+                  style={{ flex: 1 }}
+                >
+                  <Text style={{ fontSize: 13.5, fontWeight: '800', color: active ? theme.primaryDark : theme.text }}>
+                    {v.name}
+                  </Text>
+                  <Text style={{ fontSize: 11.5, color: theme.textMuted }}>
+                    {v.lang}{v.quality ? ` · ${v.quality}` : ''}
+                  </Text>
+                </Pressable>
+                <Pressable
+                  onPress={() =>
+                    speakJapanese('こんにちは！桜ジャパニーズへようこそ。', {
+                      voiceId: v.id,
+                      rate: settings.audioSpeed,
+                    })
+                  }
+                  style={[styles.previewVoiceBtn, { backgroundColor: theme.secondarySoft, borderColor: theme.secondary }]}
+                >
+                  <Ionicons name="volume-high" size={14} color={theme.secondary} />
+                  <Text style={{ fontSize: 11.5, fontWeight: '800', color: theme.secondary, marginLeft: 4 }}>
+                    Nghe thử
+                  </Text>
+                </Pressable>
+                {active && <Ionicons name="checkmark-circle" size={18} color={theme.primary} style={{ marginLeft: 6 }} />}
+              </View>
+            );
+          })}
+
+          {!loadingVoices && voices.length === 0 && (
+            <Text style={{ fontSize: 12, color: theme.textMuted, marginTop: 2 }}>
+              Thiết bị đang dùng giọng đọc tiếng Nhật mặc định (ja-JP). Bạn có thể cài thêm giọng Nhật trong Cài đặt Trợ năng / TTS của iOS hoặc Android.
+            </Text>
+          )}
+        </View>
       </SakuraCard>
 
       {/* Offline Shortcut */}
@@ -291,4 +406,20 @@ const styles = StyleSheet.create({
   planBox: { padding: 12, borderRadius: 12, marginTop: 10 },
   switchRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 14 },
   devRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 8, borderBottomWidth: 1 },
+  voiceRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 11,
+    paddingVertical: 9,
+    borderRadius: 12,
+    borderWidth: 1.5,
+  },
+  previewVoiceBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
 });

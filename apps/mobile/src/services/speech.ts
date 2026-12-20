@@ -1,9 +1,19 @@
 import * as Speech from 'expo-speech';
 import { Platform } from 'react-native';
+import { useAppStore } from '../store/useAppStore';
+
+export interface JapaneseVoiceOption {
+  id: string;
+  name: string;
+  lang: string;
+  quality?: string;
+}
 
 export interface SpeakOptions {
   rate?: number;
   repeat?: number;
+  voiceId?: string | null;
+  pitch?: number;
   onStart?: () => void;
   onDone?: () => void;
 }
@@ -19,8 +29,81 @@ export function stopSpeaking() {
   }
 }
 
+/**
+ * Lists all Japanese (ja-JP / ja) TTS voices available on the current device or browser.
+ * Handles asynchronous voice loading on Chrome/Safari/Edge cleanly.
+ */
+export async function getAvailableJapaneseVoices(): Promise<JapaneseVoiceOption[]> {
+  if (Platform.OS === 'web' && typeof window !== 'undefined' && 'speechSynthesis' in window) {
+    const readWebVoices = (): SpeechSynthesisVoice[] =>
+      window.speechSynthesis.getVoices().filter((v) => v.lang.toLowerCase().startsWith('ja'));
+
+    let list = readWebVoices();
+    if (list.length === 0) {
+      list = await new Promise<SpeechSynthesisVoice[]>((resolve) => {
+        let settled = false;
+        const done = () => {
+          if (settled) return;
+          settled = true;
+          resolve(readWebVoices());
+        };
+        const timer = setTimeout(done, 700);
+        const prev = window.speechSynthesis.onvoiceschanged;
+        window.speechSynthesis.onvoiceschanged = (ev) => {
+          if (typeof prev === 'function') prev.call(window.speechSynthesis, ev);
+          clearTimeout(timer);
+          done();
+        };
+      });
+    }
+
+    const seen = new Set<string>();
+    return list
+      .filter((v) => {
+        const key = v.voiceURI || v.name;
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      })
+      .map((v) => ({
+        id: v.voiceURI || v.name,
+        name: v.name,
+        lang: v.lang,
+        quality: v.localService ? 'Thiết bị' : 'Online HD',
+      }));
+  }
+
+  try {
+    const voices = await Speech.getAvailableVoicesAsync();
+    const jaVoices = voices.filter((v) => (v.language || '').toLowerCase().startsWith('ja'));
+    const seen = new Set<string>();
+    return jaVoices
+      .filter((v) => {
+        if (seen.has(v.identifier)) return false;
+        seen.add(v.identifier);
+        return true;
+      })
+      .sort((a, b) => {
+        const aEnh = a.quality === Speech.VoiceQuality.Enhanced ? 1 : 0;
+        const bEnh = b.quality === Speech.VoiceQuality.Enhanced ? 1 : 0;
+        if (aEnh !== bEnh) return bEnh - aEnh;
+        return (a.name || '').localeCompare(b.name || '');
+      })
+      .map((v) => ({
+        id: v.identifier,
+        name: v.name || v.identifier,
+        lang: v.language,
+        quality: v.quality === Speech.VoiceQuality.Enhanced ? 'Chất lượng cao' : 'Tiêu chuẩn',
+      }));
+  } catch {
+    return [];
+  }
+}
+
 export function speakJapanese(text: string, options: SpeakOptions = {}) {
-  const rate = options.rate ?? 1.0;
+  const storeSettings = useAppStore.getState().settings;
+  const rate = options.rate ?? storeSettings.audioSpeed ?? 1.0;
+  const chosenVoiceId = options.voiceId !== undefined ? options.voiceId : storeSettings.audioVoiceId;
   const repeat = Math.max(1, options.repeat ?? 1);
   activeStopFlag = false;
   stopSpeaking();
@@ -36,8 +119,12 @@ export function speakJapanese(text: string, options: SpeakOptions = {}) {
       const utter = new SpeechSynthesisUtterance(text);
       utter.lang = 'ja-JP';
       utter.rate = Math.max(0.5, Math.min(1.5, rate));
+      if (options.pitch) utter.pitch = options.pitch;
       const voices = window.speechSynthesis.getVoices();
-      const jaVoice = voices.find((v) => v.lang.toLowerCase().startsWith('ja'));
+      const matchedVoice = chosenVoiceId
+        ? voices.find((v) => v.voiceURI === chosenVoiceId || v.name === chosenVoiceId)
+        : undefined;
+      const jaVoice = matchedVoice ?? voices.find((v) => v.lang.toLowerCase().startsWith('ja'));
       if (jaVoice) utter.voice = jaVoice;
       utter.onstart = () => options.onStart?.();
       utter.onend = () => {
@@ -56,6 +143,8 @@ export function speakJapanese(text: string, options: SpeakOptions = {}) {
     Speech.speak(text, {
       language: 'ja-JP',
       rate: Math.max(0.5, Math.min(1.5, rate)),
+      pitch: options.pitch,
+      ...(chosenVoiceId ? { voice: chosenVoiceId } : {}),
       onDone: () => {
         if (!activeStopFlag && remaining > 1) {
           setTimeout(() => speakOnce(remaining - 1), 450);

@@ -9,6 +9,13 @@ import {
 } from '@sakura/shared';
 import { env } from '../config/env.js';
 import { executeSql, queryOne, queryRows } from '../db/pool.js';
+import {
+  classifyGrammar,
+  cleanMeaningVi,
+  composeGroundedExample,
+  getWordKind,
+  VERB_FRAMES,
+} from './exampleComposer.js';
 
 export interface AiQuotaInfo {
   plan: 'FREE' | 'PRO';
@@ -243,31 +250,162 @@ export async function generateGroundedGrammarExamples(params: {
   const segmentKana = `${rule.prefix_ja ?? ''}${conj.conjugatedKana}${rule.suffix_kana ?? ''}`;
   const targetJlpt = (params.jlptCode ?? grammar.jlpt_code) as JlptCode;
   const formMeta = getFormMetadata(reqForm);
-
-  // Build deterministic grounded fallback first (always 100% linguistically accurate!)
   const vocabDisp = vocab.kanji ? `${vocab.kanji} (${vocab.hiragana})` : String(vocab.hiragana);
-  const followByLevel: Record<JlptCode, Array<{ prefixJa: string; prefixKana: string; followJa: string; followKana: string; vi: string; note: string }>> = {
-    N5: [
-      { prefixJa: '毎日', prefixKana: 'まいにち', followJa: '、日本語を勉強します。', followKana: '、にほんごをべんきょうします。', vi: `Mỗi ngày (${grammar.meaning_vi}: ${vocab.primary_meaning_vi}), tôi học tiếng Nhật.`, note: 'Câu cơ bản chuẩn JLPT N5, mạch lạc và dễ dùng hằng ngày.' },
-      { prefixJa: '友達と', prefixKana: 'ともだちと', followJa: '、喫茶店へ行きます。', followKana: '、きっさてんへいきます。', vi: `Cùng bạn bè (${grammar.meaning_vi}: ${vocab.primary_meaning_vi}), tôi đi quán cà phê.`, note: 'Tình huống giao tiếp tự nhiên với bạn bè.' },
-    ],
-    N4: [
-      { prefixJa: '今日は', prefixKana: 'きょうは', followJa: '、新しい本を読みます。', followKana: '、あたらしいほんをよみます。', vi: `Hôm nay (${grammar.meaning_vi}: ${vocab.primary_meaning_vi}), tôi sẽ đọc sách mới.`, note: 'Phù hợp trình độ JLPT N4 kết hợp tính từ và hành động cụ thể.' },
-      { prefixJa: '週末に', prefixKana: 'しゅうまつに', followJa: '、家族とゆっくり過ごします。', followKana: '、かぞくとゆっくりすごします。', vi: `Vào cuối tuần (${grammar.meaning_vi}: ${vocab.primary_meaning_vi}), tôi dành thời gian thư giãn bên gia đình.`, note: 'Mở rộng diễn đạt đời sống tự nhiên chuẩn N4.' },
-    ],
-    N3: [
-      { prefixJa: '予定どおりに', prefixKana: 'よていどおりに', followJa: '、次の準備を始めました。', followKana: '、つぎのじゅんびをはじめました。', vi: `Đúng như dự định (${grammar.meaning_vi}: ${vocab.primary_meaning_vi}), tôi bắt đầu chuẩn bị bước tiếp theo.`, note: 'Câu văn trình độ trung cấp N3 sử dụng cụm từ liên kết tự nhiên.' },
-    ],
-    N2: [
-      { prefixJa: 'チーム全員で', prefixKana: 'チームぜんいんで', followJa: '、今後の課題を慎重に検討しました。', followKana: '、こんごのかだいをしんちょうにけんとうしました。', vi: `Cả nhóm cùng nhau (${grammar.meaning_vi}: ${vocab.primary_meaning_vi}) đã xem xét thận trọng các vấn đề sắp tới.`, note: 'Văn phong công sở trang trọng phù hợp JLPT N2.' },
-    ],
-    N1: [
-      { prefixJa: '全体の状況を把握した上で、', prefixKana: 'ぜんたいのじょうきょうをはあくしたうえで、', followJa: '、最適な方針を決定した。', followKana: '、さいてきなほうしんをけっていした。', vi: `Trên cơ sở nắm rõ toàn bộ tình hình (${grammar.meaning_vi}: ${vocab.primary_meaning_vi}), đã quyết định phương hướng tối ưu.`, note: 'Văn phong học thuật / báo cáo cấp cao chuẩn JLPT N1.' },
-    ],
+  const isSentenceEnd = rule.following_clause_type === 'sentence_end';
+
+  // 1. Search authentic MySQL corpus for sentences that ALREADY contain this exact segment or grammar
+  const [exactCorpusRows, grammarCorpusRows, writingPromptRows] = await Promise.all([
+    queryRows(
+      `SELECT s.id, s.text_ja, s.reading_kana, s.romaji, s.meaning_vi
+       FROM sentences s
+       WHERE s.is_official = 1
+         AND (s.text_ja LIKE ? OR (s.grammar_id = ? AND s.text_ja LIKE ?))
+       ORDER BY (s.grammar_id = ?) DESC, CHAR_LENGTH(s.text_ja) ASC
+       LIMIT 2`,
+      [`%${segmentJa}%`, params.grammarId, `%${conj.conjugatedKanji}%`, params.grammarId]
+    ),
+    queryRows(
+      `SELECT s.id, s.text_ja, s.reading_kana, s.romaji, s.meaning_vi
+       FROM sentences s
+       WHERE s.is_official = 1 AND s.grammar_id = ?
+       ORDER BY s.id ASC
+       LIMIT 3`,
+      [params.grammarId]
+    ),
+    queryRows(
+      `SELECT model_answer_ja, model_answer_kana, model_answer_vi, topic_vi
+       FROM writing_prompts
+       WHERE is_official = 1 AND grammar_id = ?
+       ORDER BY difficulty ASC, id ASC
+       LIMIT 2`,
+      [params.grammarId]
+    ),
+  ]);
+
+  const builtExamples: GeneratedExampleResponse['examples'] = [];
+  const seenSentences = new Set<string>();
+
+  const pushUniqueExample = (ex: GeneratedExampleResponse['examples'][number]) => {
+    if (!ex.sentenceJa || seenSentences.has(ex.sentenceJa)) return;
+    seenSentences.add(ex.sentenceJa);
+    builtExamples.push(ex);
   };
 
-  const templates = followByLevel[targetJlpt] ?? followByLevel.N5;
-  const isSentenceEnd = rule.following_clause_type === 'sentence_end';
+  // 2. First, try semantic grounded composer for the EXACT chosen vocabulary + grammar pair
+  const category = classifyGrammar(
+    String(grammar.slug ?? ''),
+    String(grammar.title_ja ?? ''),
+    String(rule.suffix_ja ?? '')
+  );
+  const wordKind = getWordKind(String(vocab.word_type_code));
+  const frameKey = String(vocab.kanji || vocab.hiragana);
+  const frame = VERB_FRAMES[frameKey] ?? VERB_FRAMES[String(vocab.hiragana)] ?? null;
+  const cleanVi = cleanMeaningVi(String(vocab.primary_meaning_vi));
+
+  const composed = composeGroundedExample({
+    category,
+    wordKind,
+    isSentenceEnd,
+    segmentJa,
+    segmentKana,
+    frame,
+    wordViPhrase: cleanVi,
+    wordDisplay: vocabDisp,
+    wordTypeNameVi: String(vocab.word_type_name_vi),
+    conjugatedDisplay: `${conj.conjugatedKanji} (${conj.conjugatedKana})`,
+    formNameVi: formMeta.nameVi,
+    grammarTitleJa: String(grammar.title_ja),
+    grammarMeaningVi: String(grammar.meaning_vi),
+  });
+
+  if (composed) {
+    pushUniqueExample({
+      sentenceJa: composed.sentenceJa,
+      readingKana: composed.readingKana,
+      romaji: kanaToRomaji(composed.readingKana),
+      meaningVi: composed.meaningVi,
+      naturalnessNoteVi: composed.naturalnessNoteVi,
+      breakdown: composed.breakdown,
+    });
+  }
+
+  // 3. Add exact corpus sentences that already contain segmentJa (100% authentic Japanese!)
+  for (const row of exactCorpusRows) {
+    const sId = Number(row.id);
+    const tokRows = await queryRows(
+      'SELECT surface_ja, grammatical_role_vi FROM sentence_words WHERE sentence_id = ? ORDER BY token_order ASC',
+      [sId]
+    );
+    pushUniqueExample({
+      sentenceJa: String(row.text_ja),
+      readingKana: String(row.reading_kana || row.text_ja),
+      romaji: String(row.romaji || kanaToRomaji(String(row.reading_kana || row.text_ja))),
+      meaningVi: String(row.meaning_vi),
+      naturalnessNoteVi: `Câu ví dụ thực tế khớp trực tiếp cụm "${segmentJa}" từ kho ngữ liệu chuẩn JLPT ${targetJlpt}.`,
+      breakdown:
+        tokRows.length > 0
+          ? tokRows.map((t) => ({ part: String(t.surface_ja), explanationVi: String(t.grammatical_role_vi) }))
+          : [
+              { part: segmentJa, explanationVi: `Cụm ngữ pháp ${grammar.title_ja}: ${grammar.meaning_vi}` },
+              { part: vocabDisp, explanationVi: `${vocab.word_type_name_vi} — nghĩa: "${vocab.primary_meaning_vi}"` },
+            ],
+    });
+  }
+
+  // 4. Add authentic reference sentences from this grammar's official corpus / writing prompts so learner always gets >= 2 natural sentences
+  for (const row of grammarCorpusRows) {
+    if (builtExamples.length >= 2) break;
+    const sId = Number(row.id);
+    const tokRows = await queryRows(
+      'SELECT surface_ja, grammatical_role_vi FROM sentence_words WHERE sentence_id = ? ORDER BY token_order ASC',
+      [sId]
+    );
+    pushUniqueExample({
+      sentenceJa: String(row.text_ja),
+      readingKana: String(row.reading_kana || row.text_ja),
+      romaji: String(row.romaji || kanaToRomaji(String(row.reading_kana || row.text_ja))),
+      meaningVi: String(row.meaning_vi),
+      naturalnessNoteVi: `Câu chuẩn cùng mẫu ngữ pháp ${grammar.title_ja} (${targetJlpt}) để bạn đối chiếu cách dùng tự nhiên với cụm đã chia "${segmentJa}".`,
+      breakdown:
+        tokRows.length > 0
+          ? tokRows.map((t) => ({ part: String(t.surface_ja), explanationVi: String(t.grammatical_role_vi) }))
+          : [{ part: String(grammar.title_ja), explanationVi: String(grammar.meaning_vi) }],
+    });
+  }
+
+  for (const wp of writingPromptRows) {
+    if (builtExamples.length >= 2) break;
+    const kana = String(wp.model_answer_kana || wp.model_answer_ja);
+    pushUniqueExample({
+      sentenceJa: String(wp.model_answer_ja),
+      readingKana: kana,
+      romaji: kanaToRomaji(kana),
+      meaningVi: String(wp.model_answer_vi),
+      naturalnessNoteVi: `Câu mẫu luyện viết chuẩn cho mẫu ${grammar.title_ja} (${targetJlpt}) — đối chiếu khi tự đặt câu với "${segmentJa}".`,
+      breakdown: [
+        { part: segmentJa, explanationVi: `Cụm bạn vừa ghép: ${vocabDisp} → ${formMeta.nameVi} + ${grammar.title_ja}` },
+        { part: String(grammar.title_ja), explanationVi: String(grammar.meaning_vi) },
+      ],
+    });
+  }
+
+  // Absolute safety fallback if a brand-new custom Admin grammar has zero corpus rows and unknown category
+  if (builtExamples.length === 0) {
+    const safeSentence = `${frame?.argJa ?? ''}${segmentJa}。`;
+    const safeKana = `${frame?.argKana ?? ''}${segmentKana}。`;
+    pushUniqueExample({
+      sentenceJa: safeSentence,
+      readingKana: safeKana,
+      romaji: kanaToRomaji(safeKana),
+      meaningVi: `${grammar.meaning_vi}: ${frame?.vi ?? cleanVi}.`,
+      naturalnessNoteVi: `Cụm ngữ pháp đã chia chính xác "${segmentJa}". Hãy bổ sung thêm vế câu theo gợi ý: ${rule.following_clause_hint_vi}`,
+      breakdown: [
+        { part: vocabDisp, explanationVi: `${vocab.word_type_name_vi} — nghĩa: "${vocab.primary_meaning_vi}"` },
+        { part: `${conj.conjugatedKanji} (${conj.conjugatedKana})`, explanationVi: `${formMeta.nameVi} — ${conj.ruleExplanationVi}` },
+        ...(rule.suffix_ja ? [{ part: String(rule.suffix_ja), explanationVi: `Cấu trúc ngữ pháp ${grammar.title_ja}: ${grammar.meaning_vi}` }] : []),
+      ],
+    });
+  }
 
   let result: GeneratedExampleResponse = {
     isOfficial: false,
@@ -276,23 +414,7 @@ export async function generateGroundedGrammarExamples(params: {
     vocabularyDisplay: vocabDisp,
     jlptCode: targetJlpt,
     conjugationSummaryVi: `${vocabDisp} (${vocab.word_type_name_vi}) → chia sang ${formMeta.nameVi}: ${conj.conjugatedKanji} (${conj.conjugatedKana}). ${conj.ruleExplanationVi} Ghép ngữ pháp thành: ${segmentJa}.`,
-    examples: templates.map((t) => {
-      const sentenceJa = isSentenceEnd ? `${t.prefixJa}${segmentJa}。` : `${t.prefixJa}${segmentJa}${t.followJa}`;
-      const readingKana = isSentenceEnd ? `${t.prefixKana}${segmentKana}。` : `${t.prefixKana}${segmentKana}${t.followKana}`;
-      return {
-        sentenceJa,
-        readingKana,
-        romaji: kanaToRomaji(readingKana),
-        meaningVi: t.vi,
-        naturalnessNoteVi: t.note,
-        breakdown: [
-          { part: vocabDisp, explanationVi: `${vocab.word_type_name_vi} — nghĩa: "${vocab.primary_meaning_vi}"` },
-          { part: `${conj.conjugatedKanji} (${conj.conjugatedKana})`, explanationVi: `${formMeta.nameVi} — ${conj.ruleExplanationVi}` },
-          ...(rule.suffix_ja ? [{ part: String(rule.suffix_ja), explanationVi: `Cấu trúc ngữ pháp ${grammar.title_ja}: ${grammar.meaning_vi}` }] : []),
-          ...(!isSentenceEnd ? [{ part: t.followJa.replace(/^、/, ''), explanationVi: `Vế sau phù hợp: ${rule.following_clause_hint_vi}` }] : []),
-        ],
-      };
-    }),
+    examples: builtExamples,
   };
 
   // If external LLM API key is configured on the backend, enrich with live LLM while grounding exact segmentJa!
@@ -355,12 +477,209 @@ Trả về JSON hợp lệ theo schema:
   return result;
 }
 
+function extractGrammarSearchTokens(rawPattern: string, connectors: string[] = []): string[] {
+  const candidates = new Set<string>();
+  const addClean = (s: string) => {
+    const cleaned = s
+      .replace(/[～〜~\[\]()（）「」『』・／/+\sA-Za-z0-9]/g, '')
+      .replace(/^[るたでない]+/, '')
+      .trim();
+    if (cleaned.length >= 2) candidates.add(cleaned);
+    for (const part of s.split(/[\/／・、,\s()（）\[\]]+/)) {
+      const p = part.replace(/[～〜~A-Za-z0-9+]/g, '').trim();
+      if (p.length >= 2) candidates.add(p);
+    }
+  };
+  addClean(rawPattern);
+  for (const c of connectors) {
+    if (c) addClean(c);
+  }
+  return Array.from(candidates);
+}
+
+function checkTargetGrammarUsed(sentence: string, rawPattern: string, connectors: string[] = []): boolean {
+  const normalized = sentence.replace(/\s+/g, '');
+  const tokens = extractGrammarSearchTokens(rawPattern, connectors);
+  if (tokens.length === 0) return true;
+  const variants: Array<[string, string]> = [
+    ['あとで', '後で'], ['まえに', '前に'], ['ために', '為に'],
+    ['ことができる', 'ことができます'], ['ことができる', 'ことができ'],
+    ['なければなりません', 'なければならない'], ['なければなりません', 'なきゃ'],
+    ['てもいいです', 'てもいい'], ['てもいいです', 'でもいい'],
+    ['てはいけません', 'てはいけない'], ['てはいけません', 'ではいけません'],
+    ['と思います', 'と思う'], ['と思います', 'と思っています'],
+    ['ています', 'ている'], ['ています', 'てる'],
+    ['たいです', 'たい'], ['たい', 'たく'],
+    ['ほうがいい', '方がよい'], ['ほうがいい', '方がいい'],
+    ['かもしれない', 'かもしれません'], ['つもりです', 'つもり'],
+    ['はずです', 'はず'], ['ようです', 'よう'], ['らしいです', 'らしい'],
+    ['わけです', 'わけ'], ['べきです', 'べき'],
+    ['ざるを得ない', 'ざるをえない'], ['にもかかわらず', 'にも拘わらず'],
+    ['おかげで', 'お陰で'], ['かわりに', '代わりに'], ['とおりに', '通りに'],
+    ['たびに', '度に'], ['あいだに', '間に'], ['うちに', '内に'],
+    ['うえに', '上に'], ['うえで', '上で'], ['だけでなく', 'だけではなく'],
+    ['ようにする', 'ようにします'], ['ようにする', 'ようにして'],
+    ['ようになる', 'ようになります'], ['ようになる', 'ようになりました'],
+    ['てしまう', 'てしまいます'], ['てしまう', 'てしまった'], ['てしまう', 'てしまいました'], ['てしまう', 'でしまった'],
+    ['てみる', 'てみます'], ['てみる', 'てみた'], ['てみる', 'てみたい'], ['てみる', 'でみる'],
+    ['ておく', 'ておきます'], ['ておく', 'ておいた'], ['ておく', 'でおく'],
+    ['てあげる', 'てあげます'], ['てくれる', 'てくれます'], ['てもらう', 'てもらいます'],
+    ['やすい', 'やすく'], ['にくい', 'にくく'], ['すぎる', 'すぎます'], ['すぎる', 'すぎた'], ['すぎる', 'すぎました'],
+  ];
+  for (const tk of tokens) {
+    if (normalized.includes(tk)) return true;
+    for (const [a, b] of variants) {
+      if (tk.includes(a) && normalized.includes(tk.replace(a, b))) return true;
+      if (tk.includes(b) && normalized.includes(tk.replace(b, a))) return true;
+    }
+  }
+  return false;
+}
+
+interface LinguisticAnalysisResult {
+  detectedIssues: string[];
+  correctedSentence: string;
+  score: number;
+  hasJapanese: boolean;
+}
+
+function analyzeJapaneseSentence(rawSentence: string): LinguisticAnalysisResult {
+  const detectedIssues: string[] = [];
+  let corrected = rawSentence.trim();
+  const hasJapanese = /[\u3040-\u309f\u30a0-\u30ff\u4e00-\u9faf]/.test(corrected);
+
+  if (!hasJapanese) {
+    detectedIssues.push(
+      'Câu bạn nhập chưa chứa chữ tiếng Nhật (Hiragana / Katakana / Kanji). Hãy nhập bằng tiếng Nhật để Sakura Sensei kiểm tra chia thể, trợ từ và cấu trúc ngữ pháp chính xác!'
+    );
+    return { detectedIssues, correctedSentence: corrected, score: 0, hasJapanese: false };
+  }
+
+  const addRule = (regex: RegExp, message: string, replacer?: string | ((...args: string[]) => string)) => {
+    if (regex.test(corrected)) {
+      detectedIssues.push(message);
+      if (replacer !== undefined) {
+        const gFlags = regex.flags.includes('g') ? regex.flags : `${regex.flags}g`;
+        const gRegex = new RegExp(regex.source, gFlags);
+        corrected =
+          typeof replacer === 'string'
+            ? corrected.replace(gRegex, replacer)
+            : corrected.replace(gRegex, replacer);
+      }
+    }
+  };
+
+  addRule(/行いた|行いて/, 'Lỗi ngoại lệ động từ nhóm 1: 「行く」 chia thể た/て phải là 「行った / 行って」 (không phải 行いた / 行いて).', (m) => (m === '行いた' ? '行った' : '行って'));
+  addRule(/あらない/, 'Lỗi ngoại lệ động từ 「ある」: Thể phủ định của ある là 「ない」, không dùng 「あらない」.', 'ない');
+  addRule(
+    /(?:^|[はがをにで、\s])(いかった|いくない|いくて|いければ)|良い(かった|くない|くて|ければ)/,
+    'Lỗi ngoại lệ tính từ 「いい (良い)」: Khi chia thể phải đổi gốc thành 「よ」 → よかった / よくない / よくて / よければ.',
+    (m) =>
+      m
+        .replace('いかった', 'よかった').replace('いくない', 'よくない').replace('いくて', 'よくて').replace('いければ', 'よければ')
+        .replace('良いかった', '良かった').replace('良いくない', '良くない').replace('良いくて', '良くて').replace('良いければ', '良ければ')
+  );
+  addRule(/くます|くらない|きない(?=で|と|ので|のに|。|$)/, 'Lỗi động từ bất quy tắc nhóm 3 「来る (くる)」: Thể ます là 来ます (きます), thể ない là 来ない (こない), thể た là 来た (きた).', (m) => (m === 'くます' ? '来ます' : '来ない'));
+  addRule(/しざるを得ない|しざるをえない/, 'Lỗi ngoại lệ 「する」 với mẫu N2 ～ざるを得ない: する biến đổi đặc biệt thành 「せざるを得ない」, không dùng 「しざるを得ない」.', 'せざるを得ない');
+  addRule(
+    /(勉強|仕事|運動|準備|連絡|確認|相談|説明|練習|掃除|洗濯|料理|買い物|結婚|出発|到着|参加|利用|使用|注意|心配|約束|計画|予約|卒業|入学|運転|旅行|散歩|復習|予習|質問|返事|紹介|失敗|成功|努力|協力|判断|決定|解決|実施|検討|報告|提出|出席|欠席|遅刻|無理|安心|我慢|遠慮|後悔|期待|経験|生活|を|は|が|も)しずに/,
+    'Lỗi ngoại lệ 「する」 với mẫu N3 ～ずに: する phải chia thành 「せずに」 (VD: 勉強せずに), không dùng 「しずに」.',
+    '$1せずに'
+  );
+  addRule(/だ(ので|のに|ばかりに|くせに|わりに)/, 'Lỗi nối ngữ pháp: Trước ので / のに / くせに / わりに / ばかりに, Danh từ và Tính từ な phải dùng 「な」 (なので / なのに), tuyệt đối không dùng 「だ」.', 'な$1');
+  addRule(/だ(にもかかわらず|にあたって|に際して)/, 'Lỗi nối ngữ pháp N2/N1: Trước にもかかわらず / にあたって / に際して dùng trực tiếp Danh từ hoặc động từ thể thường, không chèn 「だ」.', '$1');
+  addRule(/だために/, 'Lỗi nối ngữ pháp: Trước ために không dùng 「だ」; Danh từ dùng 「Nのために」, Tính từ な dùng 「Aなために」.', 'のために');
+  addRule(
+    /(高|安|新し|古|おいし|美味し|楽し|難し|易し|忙し|暑|寒|悪|面白|可愛|うれし|嬉し|悲し|寂し|怖|重|軽|早|遅|広|狭|強|弱|長|短|多|少な)いな(人|本|店|日|こと|もの|料理|映画|仕事|場所|部屋|町|ので|のに)/,
+    'Lỗi loại từ (Tính từ い): Tính từ đuôi い bổ nghĩa trực tiếp cho danh từ hoặc đi với ので/のに mà KHÔNG thêm 「な」 (VD: 高い本, 忙しいので).',
+    '$1い$2'
+  );
+  addRule(
+    /(高い|安い|新しい|古い|おいしい|美味しい|楽しい|難しい|易しい|忙しい|暑い|寒い|良い|悪い|面白い|可愛い|うれしい|嬉しい|悲しい|寂しい|怖い|重い|軽い|早い|遅い|広い|狭い|強い|弱い|長い|短い|多い|少ない|眠い|痛い|甘い|辛い|冷たい|暖かい|涼しい|低い|近い|遠い|厳しい|優しい|素晴らしい|珍しい|恥ずかしい|たい)(だ(?![っら])|だった)/,
+    'Lỗi tính từ đuôi い: Tính từ い và thể ～たい KHÔNG bao giờ đi trực tiếp với 「だ / だった」 (hiện tại dùng ～い / ～いです, quá khứ bỏ い thêm かった).',
+    (_m, adj, cop) => (cop === 'だった' ? `${adj.slice(0, -1)}かった` : `${adj}です`)
+  );
+  addRule(
+    /(高い|安い|新しい|古い|おいしい|美味しい|楽しい|難しい|易しい|忙しい|暑い|寒い|面白い|可愛い|嬉しい|悲しい|怖い|重い|軽い|早い|遅い|広い|狭い|強い|弱い|長い|短い|多い|少ない|眠い|痛い|甘い|辛い|たい)じゃない/,
+    'Lỗi phủ định tính từ đuôi い: Bỏ 「い」 rồi thêm 「くない」 (VD: 高くない, 食べたくない), không thêm 「じゃない」.',
+    (_m, adj) => `${adj.slice(0, -1)}くない`
+  );
+  addRule(
+    /(静か|元気|有名|便利|不便|親切|きれい|綺麗|好き|嫌い|上手|下手|大切|大事|暇|簡単|複雑|安全|危険|必要|特別|自由|真面目|立派|丈夫|丁寧|素敵|残念|心配|大変|無理|得意|苦手|新鮮|豊か|確か|明らか|盛ん)(ので|のに|くせに|わりに)/,
+    'Lỗi tính từ đuôi な: Trước ので / のに / くせに / わりに cần thêm 「な」 sau tính từ đuôi な (VD: 静かなので, 便利なのに).',
+    '$1な$2'
+  );
+  addRule(
+    /(静か|元気|有名|便利|不便|親切|きれい|綺麗|好き|嫌い|上手|下手|大切|大事|暇|簡単|複雑|安全|危険|必要|特別|自由|真面目|立派|丈夫|丁寧|素敵|残念|大変|無理|得意|苦手)(くて|くない|かった)/,
+    'Lỗi chia thể tính từ đuôi な: Tính từ な (kể cả きれい・嫌い・有名) KHÔNG chia kiểu tính từ い; phải dùng で / じゃない / だった (VD: 静かだった, きれいじゃない).',
+    (_m, adj, ending) => (ending === 'くて' ? `${adj}で` : ending === 'くない' ? `${adj}じゃない` : `${adj}だった`)
+  );
+  addRule(
+    /ます(あとで|後で|前に|まえに|とき|時|ために|ため|ので|のに|と思います|と思う|ことができます|ことができる|ように|つもり|はず|べき|ところ|たびに|とおり|かわりに|代わりに|せいで|おかげで|ばかり|うちに|あいだに|間に|くせに|わりに|ものの|にもかかわらず|にあたって|に際して|ざるを得ない|ほうがいい|ほうがよい|たり)/,
+    'Lỗi thể động từ trong mệnh đề phụ: Trước các cấu trúc ngữ pháp nối câu (あとで, 前に, ために, ので, のに, と思います, ことができる, つもり, はず...) phải dùng THỂ THƯỜNG (る/た/ない), không dùng thể lịch sự ます.'
+  );
+  addRule(/ますながら/, 'Lỗi cấu trúc ～ながら: Bỏ 「ます」 giữ lại gốc động từ (Vます-stem) + ながら (VD: 音楽を聞きながら), không giữ 「ます」.', 'ながら');
+  addRule(/(食べて|飲んで|聞いて|見て|読んで|歩いて|走って|話して|働いて|勉強して|運転して)ながら/, 'Lỗi chia thể ～ながら ("vừa làm A vừa làm B"): Phải dùng gốc thể ます + ながら (VD: 聞きながら, 食べながら), không dùng thể て + ながら.');
+  addRule(/ます(たい|すぎる|すぎます|すぎた|すぎました|やすい|にくい)/, 'Lỗi chia gốc Vます: Khi ghép với ～たい / ～すぎる / ～やすい / ～にくい phải bỏ 「ます」 trước khi ghép (VD: 食べたい, 食べすぎる, 分かりやすい).', '$1');
+  addRule(/(高|安|暑|寒|忙し|難し|面白|大き|小さ|おいし|美味し|長|短|多|早|遅|重|軽|甘|辛|強|弱|広|狭|眠|痛|怖|厳し|優し)いすぎ/, 'Lỗi ghép ～すぎる với tính từ い: Phải bỏ 「い」 trước khi thêm すぎる (VD: 高すぎる, 忙しすぎる).', '$1すぎ');
+  addRule(
+    /(食べる|飲む|行く|来る|帰る|見る|読む|書く|話す|聞く|買う|作る|寝る|起きる|勉強する|仕事する|働く|遊ぶ|泳ぐ|待つ|持つ|使う|乗る|降りる|入る|出る|開ける|閉める|始める|終わる|わかる|分かる|知る|思う|言う|教える|習う|借りる|貸す|忘れる|覚える|走る|歩く|住む|休む|頑張る|参加する|出発する|到着する|準備する|連絡する)です/,
+    'Lỗi dùng 「です」 sau động từ: Không gắn 「です」 trực tiếp vào sau động từ thể từ điển! Hãy chia động từ sang thể ます (hoặc dùng ～んです để giải thích).'
+  );
+  addRule(
+    /(仕事|授業|食事|会議|運動|旅行|卒業|入学|結婚|試験|テスト|雨|風|雪|台風|病気|事故|遅刻|努力|協力|計画|予定|説明書|先生|母|父|友達|会社|日本|勉強|練習|アルバイト|買い物|掃除|洗濯|料理)た(あとで|後で|前に|まえに|せいで|おかげで|代わりに|かわりに|たびに|とおりに|ために)/,
+    'Lỗi loại từ: Danh từ không thể chia thể た! Phải nối Danh từ bằng trợ từ 「の」 (VD: 仕事のあとで, 授業の前に, 雨のせいで).',
+    '$1の$2'
+  );
+  addRule(
+    /(仕事|授業|食事|会議|試験|テスト|旅行|卒業|入学|雨|風|雪|台風|病気|事故|先生|友達|健康|将来|家族|母|父)(あとで|後で|前に|まえに|せいで|おかげで|代わりに|かわりに|ために|とおりに)/,
+    'Thiếu trợ từ 「の」: Khi đứng trước あとで / 前に / せいで / おかげで / 代わりに / ために / とおりに, Danh từ bắt buộc phải có 「の」 (VD: 仕事のあとで, 健康のために).',
+    '$1の$2'
+  );
+  addRule(
+    /(食べた|飲んだ|行った|帰った|見た|読んだ|書いた|話した|聞いた|買った|作った|寝た|起きた|来た|した|入った|出た|始まった|終わった|乗った|降りた|使った|払った|送った|洗った|着いた|会った|遊んだ|働いた|休んだ|勉強した|仕事した|運動した|出発した|到着した|結婚した|卒業した|入学した|確認した|準備した)(前に|まえに)/,
+    'Lỗi chia thể trước 「前に」: Trước 前に (trước khi làm...) động từ LUÔN chia thể TỪ ĐIỂN (Vる), KHÔNG chia thể た (VD: 寝る前に, 食べる前に).'
+  );
+  addRule(
+    /(食べる|飲む|行く|帰る|見る|読む|書く|話す|聞く|買う|作る|寝る|起きる|来る|する|入る|出る|始まる|終わる|乗る|降りる|使う|洗う|会う|遊ぶ|働く|休む|勉強する|仕事する|運動する|出発する|到着する|卒業する|確認する|準備する)(あとで|後で)/,
+    'Lỗi chia thể trước 「あとで」: Trước あとで (sau khi làm...) động từ LUÔN chia thể た (quá khứ ngắn), KHÔNG dùng thể từ điển (VD: 食べたあとで, 勉強したあとで).'
+  );
+  addRule(/(食べる|飲む|行く|帰る|見る|読む|書く|話す|聞く|買う|作る|寝る|起きる|来る|する|入る|出る|洗う|勉強する|仕事する|確認する|準備する)てから/, 'Lỗi chia thể trước 「てから」: Phải chia động từ sang thể て trước khi thêm から (VD: 食べてから, 手を洗ってから).');
+  addRule(/(食べる|飲む|行く|帰る|見る|読む|書く|話す|聞く|買う|作る|寝る|入る|出る|吸う|撮る|使う|開ける|閉める|座る|立つ|触る|忘れる|遊ぶ|走る)(もいい|はいけません|はいけない)/, 'Lỗi chia thể cho ～てもいい / ～てはいけません: Phải chia động từ sang thể て/で trước (VD: 撮ってもいいですか, 入ってはいけません).');
+  addRule(/(ます|ました|て)こと(が|は)でき/, 'Lỗi chia thể cho ～ことができる: Trước ことができる phải dùng động từ THỂ TỪ ĐIỂN (Vる), VD: 日本語を話すことができます.');
+  addRule(/ないければ|なけばなりません|なけれなりません|なければならないます/, 'Lỗi chính tả cấu trúc ～なければなりません: Bỏ 「い」 ở thể ない rồi thêm ければなりません (VD: 行かなければなりません).', 'なければなりません');
+  addRule(/(食べる|飲む|行く|忘れる|落とす|壊す|寝る|買う|使う|なくす|遅れる|間違える)しま(う|います|った|いました)/, 'Lỗi chia thể ～てしまう: Phải chia động từ sang thể て/で trước khi ghép với しまう (VD: 忘れてしまいました, 食べてしまった).');
+  addRule(/(食べる|飲む|行く|見る|読む|書く|話す|聞く|買う|作る|使う|着る|履く|試す|勉強する|挑戦する)み(る|ます|た|ました|たい)/, 'Lỗi chia thể ～てみる ("làm thử"): Phải chia động từ sang thể て/で trước khi ghép với みる (VD: 食べてみたいです, 挑戦してみます).');
+  addRule(/(ます|ました|て)ように(な|し|す)/, 'Lỗi chia thể ～ようになる / ～ようにする: Trước ように dùng động từ thể từ điển (Vる) hoặc thể ない (Vない), không dùng ます/て.');
+  addRule(/だかもしれ(ない|ません)/, 'Lỗi nối ngữ pháp ～かもしれない: Danh từ và Tính từ な đứng trực tiếp trước かもしれない mà KHÔNG thêm 「だ」 (VD: 雨かもしれない).', 'かもしれ$1');
+  addRule(/だはず(だ|です|が|は)/, 'Lỗi nối ngữ pháp ～はずだ: Trước はず, Danh từ dùng 「の」, Tính từ な dùng 「な」, không dùng 「だ」 (VD: 休みのはずだ).', 'のはず$1');
+  addRule(/だべき/, 'Lỗi nối ngữ pháp N2 ～べきだ: Không viết 「だべき」; với danh từ hãy dùng 「であるべきだ」.', 'であるべき');
+  addRule(/(事故|病気|風邪|台風|遅刻|失敗|地震|渋滞|火事)のおかげで/, 'Lỗi sắc thái nghĩa 「おかげで」 vs 「せいで」: 「おかげで」 chỉ dùng cho kết quả TÍCH CỰC (nhờ có...); với nguyên nhân tiêu cực phải dùng 「せいで」!', '$1のせいで');
+  addRule(/(合格|成功|優勝|親切|協力|努力|応援|アドバイス)のせいで/, 'Lỗi sắc thái nghĩa 「せいで」 vs 「おかげで」: 「せいで」 mang sắc thái đổ lỗi tiêu cực; với sự giúp đỡ/nỗ lực tích cực hãy dùng 「おかげで」!', '$1のおかげで');
+  addRule(/(がが|をを|にに|でで|へへ|のの|とと)/, 'Lỗi lặp trợ từ liên tiếp (VD: がが, をを, にに, のの). Hãy giữ lại một trợ từ duy nhất.', (m) => m[0] ?? m);
+
+  if (
+    /たり/.test(corrected) &&
+    !/(ひとり|ふたり|あたり|ぴったり|ゆったり|しっかり|すっかり|びっくり|はっきり|やっぱり|ばったり|さっぱり|がっかり|うっかり|そっくり|じっくり|ゆっくり|わたり)/.test(corrected) &&
+    !/(する|します|した|しました|して|できる|でき|だ|です|だった|でした|なる|なり|しません|しない)[。！？?!]*$/.test(corrected)
+  ) {
+    detectedIssues.push('Lưu ý cấu trúc ～たり～たりします: Sau cụm ～たり thường cần kết thúc bằng động từ 「する / します / しました」.');
+  }
+
+  let score = Math.max(20, 100 - detectedIssues.length * 22);
+  if (corrected.length < 5 && detectedIssues.length === 0) score = 78;
+
+  return { detectedIssues, correctedSentence: corrected, score, hasJapanese: true };
+}
+
 export async function runAiTeacherAssistant(params: {
   userId: number;
   plan: 'FREE' | 'PRO';
   taskType: 'sentence_explanation' | 'sentence_correction' | 'teacher_chat';
   message: string;
   jlptCode: JlptCode;
+  writingPromptId?: number;
+  grammarId?: number;
 }) {
   const quota = await getUserAiQuota(params.userId, params.plan);
   if (quota.remaining <= 0) {
@@ -369,56 +688,150 @@ export async function runAiTeacherAssistant(params: {
     throw err;
   }
 
-  // Ground response by searching matching dictionary vocabulary & grammar from MySQL (indexed fast lookup!)
-  const allVocab = await queryRows(
-    `SELECT v.kanji, v.hiragana, v.primary_meaning_vi, wt.name_vi AS word_type_name_vi, vg.name_vi AS verb_group_name_vi
-     FROM vocabulary v
-     JOIN word_types wt ON wt.id = v.word_type_id
-     LEFT JOIN verb_groups vg ON vg.id = v.verb_group_id
-     WHERE (v.kanji IS NOT NULL AND ? LIKE CONCAT('%', v.kanji, '%'))
-        OR (CHAR_LENGTH(v.hiragana) >= 2 AND ? LIKE CONCAT('%', v.hiragana, '%'))
-     LIMIT 8`,
-    [params.message, params.message]
-  );
-  const allGrammar = await queryRows('SELECT title_ja, meaning_vi, detailed_explanation_vi, exceptions_vi FROM grammar');
-
-  const matchedVocab = allVocab.slice(0, 6);
-
-  const matchedGrammar = allGrammar.filter((g) => {
-    const core = String(g.title_ja).replace(/[～〜N/\s]/g, '').slice(0, 3);
-    return core.length >= 2 && params.message.includes(core);
-  }).slice(0, 3);
-
-  // Check common grammatical mistakes deterministically
-  const detectedIssues: string[] = [];
-  let correctedSentence = params.message.trim();
-  if (/行いた|行いて/.test(correctedSentence)) {
-    detectedIssues.push('Lỗi ngoại lệ động từ nhóm 1: 行く chia thể た/て phải là 行った / 行って (không phải 行いた / 行いて).');
-    correctedSentence = correctedSentence.replace(/行いた/g, '行った').replace(/行いて/g, '行って');
-  }
-  if (/だので|だのに/.test(correctedSentence)) {
-    detectedIssues.push('Lỗi nối ngữ pháp: Trước ので / のに, Tính từ な và Danh từ phải dùng な (なので / なのに), không dùng だ.');
-    correctedSentence = correctedSentence.replace(/だので/g, 'なので').replace(/だのに/g, 'なのに');
-  }
-  if (/仕事たあとで|授業たあとで|食事たあとで/.test(correctedSentence)) {
-    detectedIssues.push('Lỗi loại từ: Danh từ sự kiện không chia thể た! Phải nối bằng trợ từ の → 仕事のあとで / 授業のあとで / 食事のあとで.');
-    correctedSentence = correctedSentence.replace(/([仕事授業食事]+)たあとで/g, '$1のあとで');
-  }
-  if (/食べますあとで|飲みますあとで|行きますあとで/.test(correctedSentence)) {
-    detectedIssues.push('Lỗi thể động từ: Trước あとで phải dùng Thể た (quá khứ ngắn), không dùng thể ます.');
+  let promptRow: Record<string, any> | null = null;
+  if (params.writingPromptId) {
+    promptRow = await queryOne(
+      `SELECT wp.*, jl.code AS jlpt_code, g.title_ja AS grammar_title_ja, g.meaning_vi AS grammar_meaning_vi
+       FROM writing_prompts wp
+       JOIN jlpt_levels jl ON jl.id = wp.jlpt_level_id
+       LEFT JOIN grammar g ON g.id = wp.grammar_id
+       WHERE wp.id = ?`,
+      [params.writingPromptId]
+    );
   }
 
-  let replyVi = '';
+  const targetGrammarId = params.grammarId ?? (promptRow?.grammar_id ? Number(promptRow.grammar_id) : null);
+  let targetGrammarConnectors: string[] = [];
+  let targetPatternJa = promptRow?.target_pattern_ja ? String(promptRow.target_pattern_ja) : '';
+  let targetFormulaJa = promptRow?.formula_ja ? String(promptRow.formula_ja) : '';
+
+  if (targetGrammarId) {
+    const [gRow, gpRows] = await Promise.all([
+      queryOne('SELECT id, title_ja, meaning_vi FROM grammar WHERE id = ?', [targetGrammarId]),
+      queryRows('SELECT formula_ja, connector_ja, connector_kana FROM grammar_patterns WHERE grammar_id = ?', [targetGrammarId]),
+    ]);
+    if (gRow && !targetPatternJa) targetPatternJa = String(gRow.title_ja);
+    if (gpRows.length > 0) {
+      if (!targetFormulaJa && gpRows[0]?.formula_ja) targetFormulaJa = String(gpRows[0].formula_ja);
+      targetGrammarConnectors = gpRows.flatMap((gp) =>
+        [gp.connector_ja ? String(gp.connector_ja) : '', gp.connector_kana ? String(gp.connector_kana) : ''].filter(Boolean)
+      );
+    }
+  }
+
+  const [allVocab, allGrammar, allPatternConnectors] = await Promise.all([
+    queryRows(
+      `SELECT v.kanji, v.hiragana, v.primary_meaning_vi, wt.name_vi AS word_type_name_vi, vg.name_vi AS verb_group_name_vi
+       FROM vocabulary v
+       JOIN word_types wt ON wt.id = v.word_type_id
+       LEFT JOIN verb_groups vg ON vg.id = v.verb_group_id
+       WHERE (v.kanji IS NOT NULL AND ? LIKE CONCAT('%', v.kanji, '%'))
+          OR (CHAR_LENGTH(v.hiragana) >= 2 AND ? LIKE CONCAT('%', v.hiragana, '%'))
+       ORDER BY CHAR_LENGTH(COALESCE(v.kanji, v.hiragana)) DESC
+       LIMIT 10`,
+      [params.message, params.message]
+    ),
+    queryRows(
+      `SELECT g.id, g.title_ja, g.meaning_vi, g.detailed_explanation_vi, g.exceptions_vi, jl.code AS jlpt_code
+       FROM grammar g
+       JOIN jlpt_levels jl ON jl.id = g.jlpt_level_id`
+    ),
+    queryRows('SELECT grammar_id, connector_ja, connector_kana FROM grammar_patterns'),
+  ]);
+
+  const connectorsByGrammar = new Map<number, string[]>();
+  for (const row of allPatternConnectors) {
+    const gid = Number(row.grammar_id);
+    const list = connectorsByGrammar.get(gid) ?? [];
+    if (row.connector_ja) list.push(String(row.connector_ja));
+    if (row.connector_kana) list.push(String(row.connector_kana));
+    connectorsByGrammar.set(gid, list);
+  }
+
+  const matchedVocab = allVocab.slice(0, 8);
+  const matchedGrammar = allGrammar
+    .filter((g) => {
+      const gid = Number(g.id);
+      const conns = connectorsByGrammar.get(gid) ?? [];
+      const tokens = extractGrammarSearchTokens(String(g.title_ja), conns);
+      return tokens.some((tk) => tk.length >= 2 && params.message.includes(tk));
+    })
+    .slice(0, 5);
+
+  const analysis = analyzeJapaneseSentence(params.message);
+  const detectedIssues = [...analysis.detectedIssues];
+  let correctedSentence = analysis.correctedSentence;
+  let score = analysis.score;
+  let targetGrammarMatched: boolean | null = null;
+
+  if (promptRow && analysis.hasJapanese) {
+    const commonMistake = promptRow.common_mistake_ja ? String(promptRow.common_mistake_ja).trim() : '';
+    const mistakeExpl = promptRow.mistake_explanation_vi ? String(promptRow.mistake_explanation_vi).trim() : '';
+    const cleanInput = params.message.replace(/[、。！？\s]/g, '');
+    const cleanMistake = commonMistake.replace(/[、。！？\s]/g, '');
+
+    if (cleanMistake.length >= 4 && (cleanInput.includes(cleanMistake) || cleanMistake.includes(cleanInput))) {
+      const msg = mistakeExpl
+        ? `Phát hiện lỗi sai điển hình của đề này (${commonMistake}): ${mistakeExpl}`
+        : `Phát hiện lỗi sai phổ biến (${commonMistake}). Hãy đối chiếu với câu mẫu chuẩn: ${promptRow.model_answer_ja}`;
+      if (!detectedIssues.some((d) => d.includes(mistakeExpl.slice(0, 20)))) {
+        detectedIssues.unshift(msg);
+      }
+      correctedSentence = String(promptRow.model_answer_ja);
+      score = Math.min(score, 58);
+    }
+  }
+
+  if (targetPatternJa && analysis.hasJapanese) {
+    targetGrammarMatched = checkTargetGrammarUsed(params.message, targetPatternJa, targetGrammarConnectors);
+    if (!targetGrammarMatched) {
+      detectedIssues.push(
+        `Chưa thấy mẫu ngữ pháp mục tiêu 「${targetPatternJa}」 (${targetFormulaJa || targetPatternJa}) trong câu của bạn. Hãy thử áp dụng đúng cấu trúc này!`
+      );
+      score = Math.max(25, score - 20);
+    }
+  }
+
+  const promptContext = promptRow
+    ? {
+        id: Number(promptRow.id),
+        targetPatternJa: String(promptRow.target_pattern_ja),
+        formulaJa: String(promptRow.formula_ja),
+        modelAnswerJa: String(promptRow.model_answer_ja),
+        modelAnswerKana: String(promptRow.model_answer_kana),
+        modelAnswerVi: String(promptRow.model_answer_vi),
+        commonMistakeJa: promptRow.common_mistake_ja ? String(promptRow.common_mistake_ja) : null,
+        mistakeExplanationVi: promptRow.mistake_explanation_vi ? String(promptRow.mistake_explanation_vi) : null,
+      }
+    : null;
+
+  const detectedGrammars = matchedGrammar.map((g) => ({
+    id: Number(g.id),
+    titleJa: String(g.title_ja),
+    meaningVi: String(g.meaning_vi),
+    jlptCode: String(g.jlpt_code),
+  }));
+
   const breakdown: Array<{ token: string; infoVi: string }> = matchedVocab.map((v) => ({
     token: v.kanji ? `${v.kanji} (${v.hiragana})` : String(v.hiragana),
     infoVi: `${v.word_type_name_vi}${v.verb_group_name_vi ? ` · ${v.verb_group_name_vi}` : ''} — Nghĩa: ${v.primary_meaning_vi}`,
   }));
 
+  let replyVi = '';
   if (params.taskType === 'sentence_correction') {
-    replyVi =
-      detectedIssues.length > 0
-        ? `Sakura Sensei đã phát hiện ${detectedIssues.length} điểm cần sửa trong câu của bạn:\n• ${detectedIssues.join('\n• ')}\n\n👉 Câu đã sửa chuẩn tự nhiên: ${correctedSentence}`
-        : `Câu "${params.message}" về cơ bản đúng cấu trúc ngữ pháp! Hãy chú ý thêm trợ từ (は/が/を/に/で) và thể lịch sự phù hợp ngữ cảnh JLPT ${params.jlptCode}.`;
+    if (detectedIssues.length > 0) {
+      replyVi = `Sakura Sensei chấm ${score}/100 điểm và phát hiện ${detectedIssues.length} điểm cần chỉnh sửa:\n• ${detectedIssues.join('\n• ')}\n\n👉 Câu gợi ý sửa chuẩn tự nhiên: ${correctedSentence}${
+        promptContext ? `\n🌸 Câu mẫu chuẩn của đề: ${promptContext.modelAnswerJa} (${promptContext.modelAnswerVi})` : ''
+      }`;
+    } else {
+      const grammarBadge =
+        targetGrammarMatched === true && targetPatternJa
+          ? `Bạn đã áp dụng chính xác cấu trúc 「${targetPatternJa}」! `
+          : '';
+      replyVi = `Tuyệt vời! (${score}/100 điểm) 🌸 ${grammarBadge}Câu 「${params.message.trim()}」 không có lỗi chia thể hay nối ngữ pháp, diễn đạt tự nhiên phù hợp trình độ JLPT ${params.jlptCode}.${
+        promptContext ? `\n\n💡 Bạn có thể so sánh thêm với câu mẫu tham khảo: ${promptContext.modelAnswerJa} (${promptContext.modelAnswerVi})` : ''
+      }`;
+    }
   } else if (params.taskType === 'sentence_explanation') {
     const gNotes = matchedGrammar.map((g) => `• ${g.title_ja} (${g.meaning_vi}): ${g.detailed_explanation_vi}`).join('\n');
     replyVi = `Phân tích câu theo từ điển chính thức Sakura (${params.jlptCode}):\n${
@@ -429,9 +842,10 @@ export async function runAiTeacherAssistant(params: {
         : '\nMẹo: Hãy chọn một câu ví dụ hoặc nhập câu tiếng Nhật có chứa động từ/ngữ pháp để Sensei phân tích chi tiết từng thành phần.'
     }`;
   } else {
-    const gSummary = matchedGrammar.length > 0
-      ? `\n\n📌 Ngữ pháp liên quan:\n${matchedGrammar.map((g) => `- ${g.title_ja}: ${g.meaning_vi}. ${g.detailed_explanation_vi}`).join('\n')}`
-      : '';
+    const gSummary =
+      matchedGrammar.length > 0
+        ? `\n\n📌 Ngữ pháp liên quan:\n${matchedGrammar.map((g) => `- ${g.title_ja}: ${g.meaning_vi}. ${g.detailed_explanation_vi}`).join('\n')}`
+        : '';
     replyVi = `Chào bạn! 🌸 Sakura Sensei (JLPT ${params.jlptCode}) đây.\n${
       detectedIssues.length > 0
         ? `⚠️ Mình nhận thấy lỗi cần lưu ý: ${detectedIssues.join(' ')} → Sửa lại thành: ${correctedSentence}\n`
@@ -439,27 +853,29 @@ export async function runAiTeacherAssistant(params: {
     }Về câu hỏi "${params.message}": hãy nhớ nguyên tắc cốt lõi của tiếng Nhật là xác định đúng Loại từ (Danh/Động nhóm 1-2-3/Tính từ い-な) trước khi chia thể và ghép vào cấu trúc ngữ pháp.${gSummary}`;
   }
 
-  // Optionally upgrade via live external LLM if configured
   let usedProvider = 'sakura_linguistic_ai';
-  let usedModel = 'sakura-rule-grounded-v1';
+  let usedModel = 'sakura-rule-grounded-v2';
   let tokensUsed = 0;
 
   const llm = await callExternalLlm(
-    `Bạn là Sakura Sensei – giáo viên tiếng Nhật tận tâm giảng giải bằng tiếng Việt rõ ràng cho học viên trình độ JLPT ${params.jlptCode}. Trả về JSON { "replyVi": "...", "correctedSentence": "...", "tipsVi": ["..."] }.`,
-    `Nhiệm vụ: ${params.taskType}\nNội dung học viên: ${params.message}\nTừ điển khớp: ${JSON.stringify(breakdown)}\nLỗi phát hiện sẵn: ${JSON.stringify(detectedIssues)}`
+    `Bạn là Sakura Sensei – giáo viên tiếng Nhật tận tâm giảng giải bằng tiếng Việt rõ ràng cho học viên trình độ JLPT ${params.jlptCode}. Trả về JSON { "replyVi": "...", "correctedSentence": "...", "score": 85, "tipsVi": ["..."] }.`,
+    `Nhiệm vụ: ${params.taskType}\nNội dung học viên: ${params.message}\nĐề bài mục tiêu: ${JSON.stringify(promptContext)}\nTừ điển khớp: ${JSON.stringify(breakdown)}\nNgữ pháp khớp: ${JSON.stringify(detectedGrammars)}\nLỗi phát hiện sẵn: ${JSON.stringify(detectedIssues)}`
   );
 
   let tipsVi = [
-    'Luôn kiểm tra nhóm động từ (1, 2, 3) trước khi chia thể て/た/ない.',
+    promptContext
+      ? `Công thức chuẩn cần nhớ: ${promptContext.formulaJa}`
+      : 'Luôn kiểm tra nhóm động từ (1, 2, 3) trước khi chia thể て/た/ない.',
     'Vào mục "Ghép từ vựng + Ngữ pháp" để luyện chia thể trực tiếp với từ vựng tương thích.',
   ];
 
   if (llm) {
     try {
-      const parsed = JSON.parse(llm.text) as { replyVi?: string; correctedSentence?: string; tipsVi?: string[] };
+      const parsed = JSON.parse(llm.text) as { replyVi?: string; correctedSentence?: string; score?: number; tipsVi?: string[] };
       if (parsed.replyVi) {
         replyVi = parsed.replyVi;
         if (parsed.correctedSentence) correctedSentence = parsed.correctedSentence;
+        if (typeof parsed.score === 'number' && parsed.score >= 0 && parsed.score <= 100) score = Math.round(parsed.score);
         if (parsed.tipsVi?.length) tipsVi = parsed.tipsVi;
         usedProvider = llm.provider;
         usedModel = llm.model;
@@ -475,22 +891,28 @@ export async function runAiTeacherAssistant(params: {
     provider: usedProvider,
     taskType: params.taskType,
     jlptCode: params.jlptCode,
+    score,
+    isNatural: score >= 85 && detectedIssues.length === 0,
+    targetGrammarMatched,
     replyVi,
     correctedSentence,
     detectedIssues,
+    detectedGrammars,
     breakdown,
     tipsVi,
+    promptContext,
   };
 
   await executeSql(
-    `INSERT INTO ai_generations (user_id, provider, model_name, task_type, jlpt_code, prompt_input, response_json, tokens_used, estimated_cost_usd, is_official)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`,
+    `INSERT INTO ai_generations (user_id, provider, model_name, task_type, jlpt_code, grammar_id, prompt_input, response_json, tokens_used, estimated_cost_usd, is_official)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`,
     [
       params.userId,
       usedProvider,
       usedModel,
       params.taskType,
       params.jlptCode,
+      targetGrammarId,
       params.message,
       JSON.stringify(payload),
       tokensUsed,

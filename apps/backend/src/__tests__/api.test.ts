@@ -681,4 +681,58 @@ describe('Sakura Japanese Backend Integration Tests (Real MySQL)', () => {
     expect(sqUpdate.body.item.status).toBe('conflict_resolved');
     await request(app).delete(`/api/admin/r/sync-queue/${sqCreate.body.item.id}`).set(authHeader);
   });
+
+  it('Writing Studio API & 33-Rule Japanese AI Error Detector cover N5–N1 structures cleanly', async () => {
+    const authHeader = { Authorization: `Bearer ${adminToken}` };
+
+    const wpAll = await request(app).get('/api/sentences/writing-prompts?limit=20');
+    expect(wpAll.status).toBe(200);
+    expect(wpAll.body.totalAll).toBeGreaterThanOrEqual(400);
+    expect(wpAll.body.grammarCatalog.length).toBeGreaterThanOrEqual(100);
+    expect(wpAll.body.items.length).toBeGreaterThan(0);
+
+    const samplePrompt = wpAll.body.items[0];
+    expect(samplePrompt.formulaJa).toBeTruthy();
+    expect(samplePrompt.modelAnswerJa).toBeTruthy();
+    expect(Array.isArray(samplePrompt.suggestedVocab)).toBe(true);
+
+    // Filter by specific grammarId
+    if (samplePrompt.grammarId) {
+      const wpByG = await request(app).get(`/api/sentences/writing-prompts?grammarId=${samplePrompt.grammarId}`);
+      expect(wpByG.status).toBe(200);
+      expect(wpByG.body.items.length).toBeGreaterThanOrEqual(1);
+    }
+
+    // 33-Rule AI Corrector catches classic N5/N4/N3/N2 mistakes & scores cleanly
+    const errRes1 = await request(app)
+      .post('/api/ai/correct-sentence')
+      .set(authHeader)
+      .send({ sentence: '事故のおかげで会社に遅れました。', jlptCode: 'N4' });
+    expect(errRes1.status).toBe(200);
+    expect(errRes1.body.data.detectedIssues.length).toBeGreaterThan(0);
+    expect(errRes1.body.data.correctedSentence).toContain('事故のせいで');
+    expect(errRes1.body.data.score).toBeLessThan(85);
+
+    const errRes2 = await request(app)
+      .post('/api/ai/correct-sentence')
+      .set(authHeader)
+      .send({ sentence: '急用があるので、参加しざるを得ない。', jlptCode: 'N2' });
+    expect(errRes2.status).toBe(200);
+    expect(errRes2.body.data.detectedIssues.length).toBeGreaterThan(0);
+    expect(errRes2.body.data.correctedSentence).toContain('せざるを得ない');
+
+    // Prompt-aware scoring: exact model answer achieves high score & target grammar match
+    const passPrompt = await request(app)
+      .post('/api/ai/correct-sentence')
+      .set(authHeader)
+      .send({
+        sentence: samplePrompt.modelAnswerJa,
+        jlptCode: samplePrompt.jlptCode,
+        writingPromptId: samplePrompt.id,
+        grammarId: samplePrompt.grammarId ?? undefined,
+      });
+    expect(passPrompt.status).toBe(200);
+    expect(passPrompt.body.data.score).toBeGreaterThanOrEqual(80);
+    expect(passPrompt.body.data.promptContext?.id).toBe(samplePrompt.id);
+  });
 });

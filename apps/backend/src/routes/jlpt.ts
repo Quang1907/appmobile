@@ -149,6 +149,7 @@ jlptRouter.get('/lessons', async (req, res, next) => {
           titleVi: l.title_vi,
           titleJa: l.title_ja,
           summaryVi: l.summary_vi,
+          studyNotesVi: l.study_notes_vi ? String(l.study_notes_vi) : null,
           estimatedMinutes: Number(l.estimated_minutes),
           isFree: Boolean(l.is_free),
           vocabCount: Number(l.vocab_count),
@@ -194,7 +195,7 @@ jlptRouter.get('/lessons/:id', async (req, res, next) => {
       ),
       queryRows(
         `SELECT g.id, g.slug, g.title_ja, g.title_romaji, g.meaning_vi, g.summary_vi,
-                g.following_clause_rule_vi,
+                g.detailed_explanation_vi, g.nuance_vi, g.following_clause_rule_vi, g.exceptions_vi,
                 (SELECT COUNT(*) FROM grammar_compatibility gc WHERE gc.grammar_id = g.id) AS rule_count
          FROM grammar g
          WHERE g.lesson_id = ? AND g.is_official = 1
@@ -226,21 +227,40 @@ jlptRouter.get('/lessons/:id', async (req, res, next) => {
       ),
     ]);
 
-    // Enrich lesson grammar with patterns & official examples in 2 batched queries
+    // Enrich lesson grammar with patterns, compatibility rules & official examples in 3 batched queries
     const grammarIds = grammarRows.map((g) => Number(g.id));
-    const patternsByGrammar = new Map<number, Array<{ formulaJa: string; formulaVi: string }>>();
+    const patternsByGrammar = new Map<number, Array<{ formulaJa: string; formulaVi: string; notesVi: string | null }>>();
+    const rulesByGrammar = new Map<
+      number,
+      Array<{
+        wordTypeCode: string;
+        requiredConjugation: string;
+        transformationRuleVi: string;
+        exampleBaseJa: string | null;
+        exampleTransformedJa: string | null;
+      }>
+    >();
     const examplesByGrammar = new Map<
       number,
       Array<{ textJa: string; readingKana: string; meaningVi: string; conjugatedSegmentJa: string; explanationVi: string }>
     >();
 
     if (grammarIds.length > 0) {
-      const [patRows, exRows] = await Promise.all([
+      const [patRows, ruleRows, exRows] = await Promise.all([
         queryRows(
-          `SELECT grammar_id, formula_ja, formula_vi
+          `SELECT grammar_id, formula_ja, formula_vi, notes_vi
            FROM grammar_patterns
            WHERE grammar_id IN (${grammarIds.map(() => '?').join(',')})
            ORDER BY pattern_order ASC`,
+          grammarIds
+        ),
+        queryRows(
+          `SELECT gc.grammar_id, wt.code AS word_type_code, gc.required_conjugation,
+                  gc.transformation_rule_vi, gc.example_base_ja, gc.example_transformed_ja
+           FROM grammar_compatibility gc
+           JOIN word_types wt ON wt.id = gc.word_type_id
+           WHERE gc.grammar_id IN (${grammarIds.map(() => '?').join(',')})
+           ORDER BY gc.id ASC`,
           grammarIds
         ),
         queryRows(
@@ -257,8 +277,24 @@ jlptRouter.get('/lessons/:id', async (req, res, next) => {
       for (const p of patRows) {
         const gid = Number(p.grammar_id);
         const list = patternsByGrammar.get(gid) ?? [];
-        list.push({ formulaJa: String(p.formula_ja), formulaVi: String(p.formula_vi) });
+        list.push({
+          formulaJa: String(p.formula_ja),
+          formulaVi: String(p.formula_vi),
+          notesVi: p.notes_vi ? String(p.notes_vi) : null,
+        });
         patternsByGrammar.set(gid, list);
+      }
+      for (const r of ruleRows) {
+        const gid = Number(r.grammar_id);
+        const list = rulesByGrammar.get(gid) ?? [];
+        list.push({
+          wordTypeCode: String(r.word_type_code),
+          requiredConjugation: String(r.required_conjugation),
+          transformationRuleVi: String(r.transformation_rule_vi),
+          exampleBaseJa: r.example_base_ja ? String(r.example_base_ja) : null,
+          exampleTransformedJa: r.example_transformed_ja ? String(r.example_transformed_ja) : null,
+        });
+        rulesByGrammar.set(gid, list);
       }
       for (const ex of exRows) {
         const gid = Number(ex.grammar_id);
@@ -271,6 +307,19 @@ jlptRouter.get('/lessons/:id', async (req, res, next) => {
           explanationVi: String(ex.explanation_vi),
         });
         examplesByGrammar.set(gid, list);
+      }
+    }
+
+    let parsedKeyCaveats: unknown = null;
+    if (lesson.key_caveats_json) {
+      if (typeof lesson.key_caveats_json === 'string') {
+        try {
+          parsedKeyCaveats = JSON.parse(lesson.key_caveats_json);
+        } catch {
+          parsedKeyCaveats = null;
+        }
+      } else {
+        parsedKeyCaveats = lesson.key_caveats_json;
       }
     }
 
@@ -288,6 +337,8 @@ jlptRouter.get('/lessons/:id', async (req, res, next) => {
         titleVi: lesson.title_vi,
         titleJa: lesson.title_ja,
         summaryVi: lesson.summary_vi,
+        studyNotesVi: lesson.study_notes_vi ? String(lesson.study_notes_vi) : null,
+        keyCaveats: parsedKeyCaveats,
         estimatedMinutes: Number(lesson.estimated_minutes),
         prevLessonId,
         nextLessonId,
@@ -306,9 +357,13 @@ jlptRouter.get('/lessons/:id', async (req, res, next) => {
           title_romaji: g.title_romaji,
           meaning_vi: g.meaning_vi,
           summary_vi: g.summary_vi,
+          detailed_explanation_vi: g.detailed_explanation_vi ? String(g.detailed_explanation_vi) : null,
+          nuance_vi: g.nuance_vi ? String(g.nuance_vi) : null,
           following_clause_rule_vi: g.following_clause_rule_vi,
+          exceptions_vi: g.exceptions_vi ? String(g.exceptions_vi) : null,
           ruleCount: Number(g.rule_count ?? 0),
           patterns: patternsByGrammar.get(gid) ?? [],
+          compatibilityRules: rulesByGrammar.get(gid) ?? [],
           examples: examplesByGrammar.get(gid) ?? [],
         };
       }),

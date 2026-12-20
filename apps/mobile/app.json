@@ -44,16 +44,13 @@
       "themeColor": "#FF8FAB",
       "backgroundColor": "#FFF5F8"
     },
-    "plugins": [
-      "expo-router",
-      "expo-sqlite"
-    ],
+    "plugins": ["expo-router", "expo-sqlite"],
     "experiments": {
       "typedRoutes": false
     },
     "extra": {
-      "apiBaseUrl": "http://localhost:4000/api",
-      "wsBaseUrl": "ws://localhost:4000/ws",
+      "apiBaseUrl": "http://192.168.10.3:4000/api",
+      "wsBaseUrl": "ws://192.168.10.3:4000/ws",
       "eas": {
         "projectId": "00000000-0000-0000-0000-000000000000"
       }

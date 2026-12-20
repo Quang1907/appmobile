@@ -19,6 +19,7 @@
     "db:ingest:libraries": "npm run ingest:libraries --workspace=@sakura/data-engine",
     "db:translate:vi": "npm run translate:vi --workspace=@sakura/data-engine",
     "db:organize:lessons": "npm run organize:lessons --workspace=@sakura/data-engine",
+    "db:ingest:writing": "npm run ingest:writing --workspace=@sakura/data-engine",
     "dev:backend": "npm run dev --workspace=@sakura/backend",
     "dev:mobile": "npm run start --workspace=@sakura/mobile",
     "dev:web": "npm run web --workspace=@sakura/mobile"

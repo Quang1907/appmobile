@@ -22,6 +22,7 @@ export default function KanjiWritePracticeScreen() {
 
   const [showGuide, setShowGuide] = useState(true);
   const [showNumbers, setShowNumbers] = useState(true);
+  const [isDrawing, setIsDrawing] = useState(false);
   const [evaluating, setEvaluating] = useState(false);
   const [result, setResult] = useState<{ validation: StrokeValidationResult; xpEarned: number } | null>(null);
 
@@ -97,7 +98,7 @@ export default function KanjiWritePracticeScreen() {
   const k = data?.kanji;
 
   return (
-    <SakuraScreen>
+    <SakuraScreen scrollEnabled={!isDrawing}>
       <SakuraStateView loading={isLoading} error={error ? (error as Error).message : null} onRetry={() => refetch()}>
         {k && (
           <>
@@ -126,6 +127,7 @@ export default function KanjiWritePracticeScreen() {
                 showGuide={showGuide}
                 showStrokeNumbers={showNumbers}
                 onEvaluate={handleEvaluate}
+                onDrawingChange={setIsDrawing}
                 evaluating={evaluating}
               />
             </SakuraCard>

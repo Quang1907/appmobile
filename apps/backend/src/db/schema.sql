@@ -151,6 +151,8 @@ CREATE TABLE IF NOT EXISTS lessons (
   title_vi VARCHAR(200) NOT NULL,
   title_ja VARCHAR(200) NOT NULL,
   summary_vi TEXT NULL,
+  study_notes_vi TEXT NULL,
+  key_caveats_json JSON NULL,
   estimated_minutes INT UNSIGNED NOT NULL DEFAULT 25,
   is_free TINYINT(1) NOT NULL DEFAULT 1,
   sort_order INT UNSIGNED NOT NULL DEFAULT 1,
@@ -520,6 +522,35 @@ CREATE TABLE IF NOT EXISTS grammar_examples (
   CONSTRAINT fk_gex_pattern FOREIGN KEY (pattern_id) REFERENCES grammar_patterns(id) ON DELETE SET NULL,
   CONSTRAINT fk_gex_sentence FOREIGN KEY (sentence_id) REFERENCES sentences(id) ON DELETE CASCADE,
   CONSTRAINT fk_gex_vocab FOREIGN KEY (target_vocabulary_id) REFERENCES vocabulary(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS writing_prompts (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  slug VARCHAR(120) NOT NULL UNIQUE,
+  jlpt_level_id TINYINT UNSIGNED NOT NULL,
+  lesson_id INT UNSIGNED NULL,
+  grammar_id INT UNSIGNED NULL,
+  category VARCHAR(48) NOT NULL DEFAULT 'grammar_composition',
+  difficulty TINYINT UNSIGNED NOT NULL DEFAULT 1,
+  topic_vi VARCHAR(500) NOT NULL,
+  scenario_vi TEXT NULL,
+  target_pattern_ja VARCHAR(160) NOT NULL,
+  formula_ja VARCHAR(220) NOT NULL,
+  hint_starter_ja VARCHAR(300) NOT NULL,
+  suggested_vocab_json JSON NULL,
+  model_answer_ja VARCHAR(500) NOT NULL,
+  model_answer_kana VARCHAR(600) NOT NULL,
+  model_answer_vi VARCHAR(500) NOT NULL,
+  common_mistake_ja VARCHAR(300) NULL,
+  mistake_explanation_vi VARCHAR(500) NULL,
+  is_official TINYINT(1) NOT NULL DEFAULT 1,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  KEY idx_wp_jlpt (jlpt_level_id),
+  KEY idx_wp_grammar (grammar_id),
+  KEY idx_wp_lesson (lesson_id),
+  CONSTRAINT fk_wp_jlpt FOREIGN KEY (jlpt_level_id) REFERENCES jlpt_levels(id) ON DELETE RESTRICT,
+  CONSTRAINT fk_wp_lesson FOREIGN KEY (lesson_id) REFERENCES lessons(id) ON DELETE SET NULL,
+  CONSTRAINT fk_wp_grammar FOREIGN KEY (grammar_id) REFERENCES grammar(id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ----------------------------------------------------------------------------

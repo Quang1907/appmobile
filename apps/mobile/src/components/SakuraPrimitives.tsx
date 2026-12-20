@@ -2,6 +2,8 @@ import { Ionicons } from '@expo/vector-icons';
 import React from 'react';
 import {
   ActivityIndicator,
+  KeyboardAvoidingView,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -18,28 +20,42 @@ import { useSakuraTheme } from '../theme/sakuraTheme';
 export function SakuraScreen({
   children,
   scroll = true,
+  scrollEnabled = true,
   contentStyle,
   maxWidth = 960,
+  keyboardVerticalOffset,
 }: {
   children: React.ReactNode;
   scroll?: boolean;
+  scrollEnabled?: boolean;
   contentStyle?: StyleProp<ViewStyle>;
   maxWidth?: number;
+  keyboardVerticalOffset?: number;
 }) {
   const theme = useSakuraTheme();
+  const offset = keyboardVerticalOffset ?? (Platform.OS === 'ios' ? 88 : 24);
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: theme.bg }]} edges={['top']}>
-      {scroll ? (
-        <ScrollView
-          contentContainerStyle={[styles.scrollContent, contentStyle]}
-          showsVerticalScrollIndicator={false}
-          keyboardShouldPersistTaps="handled"
-        >
-          <View style={[styles.maxWidthWrap, { maxWidth }]}>{children}</View>
-        </ScrollView>
-      ) : (
-        <View style={[styles.flex, styles.maxWidthWrap, { maxWidth }, contentStyle]}>{children}</View>
-      )}
+      <KeyboardAvoidingView
+        style={styles.flex}
+        behavior={Platform.OS === 'ios' ? 'padding' : Platform.OS === 'android' ? 'height' : undefined}
+        keyboardVerticalOffset={offset}
+      >
+        {scroll ? (
+          <ScrollView
+            scrollEnabled={scrollEnabled}
+            contentContainerStyle={[styles.scrollContent, contentStyle]}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
+            automaticallyAdjustKeyboardInsets
+          >
+            <View style={[styles.maxWidthWrap, { maxWidth }]}>{children}</View>
+          </ScrollView>
+        ) : (
+          <View style={[styles.flex, styles.maxWidthWrap, { maxWidth }, contentStyle]}>{children}</View>
+        )}
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }
@@ -291,7 +307,7 @@ export function SectionHeader({
 const styles = StyleSheet.create({
   safe: { flex: 1 },
   flex: { flex: 1 },
-  scrollContent: { paddingHorizontal: 16, paddingBottom: 40, paddingTop: 8 },
+  scrollContent: { paddingHorizontal: 16, paddingBottom: 120, paddingTop: 8 },
   maxWidthWrap: { width: '100%', maxWidth: 960, alignSelf: 'center' },
   card: {
     borderRadius: 18,

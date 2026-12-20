@@ -11,7 +11,7 @@ import {
 } from '@sakura/shared';
 import { useQuery } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Pressable,
   ScrollView,
@@ -137,7 +137,7 @@ export default function GrammarVocabCombinerScreen() {
   const [grammarJlpt, setGrammarJlpt] = useState<'ALL' | JlptCode>(initialJlpt);
   const [grammarLessonId, setGrammarLessonId] = useState<number | null>(initialLessonId);
   const [grammarSearch, setGrammarSearch] = useState('');
-  const [step1Expanded, setStep1Expanded] = useState(true);
+  const [step1Expanded, setStep1Expanded] = useState(!params.grammarId);
 
   // Step 2 UI & filter state
   const [vocabScopeMode, setVocabScopeMode] = useState<'level' | 'lesson'>(initialLessonId ? 'lesson' : 'level');
@@ -146,7 +146,9 @@ export default function GrammarVocabCombinerScreen() {
   const [vocabSearch, setVocabSearch] = useState('');
   const [posFilter, setPosFilter] = useState<PosSubFilter>('ALL');
   const [vocabVisibleCount, setVocabVisibleCount] = useState(24);
-  const [step2Expanded, setStep2Expanded] = useState(true);
+  const [step2Expanded, setStep2Expanded] = useState(Boolean(params.grammarId && !params.vocabularyId));
+  const [completedVocabIds, setCompletedVocabIds] = useState<Record<number, boolean>>({});
+  const phraseInputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
 
   // Selection & Exercise state
   const [selectedGrammarId, setSelectedGrammarId] = useState<number | null>(
@@ -423,6 +425,15 @@ export default function GrammarVocabCombinerScreen() {
   const currentGrammar = grammarsQuery.data?.items.find((g) => g.id === selectedGrammarId);
   const currentMatch = filteredCompatible.find((c) => c.vocabulary.id === selectedVocabId);
 
+  // Ensure the active word is always visible in Step 3's inline compatible strip
+  const step3StripWords = useMemo(() => {
+    const base = filteredCompatible.slice(0, 40);
+    if (currentMatch && !base.some((e) => e.vocabulary.id === currentMatch.vocabulary.id)) {
+      return [currentMatch, ...base];
+    }
+    return base;
+  }, [filteredCompatible, currentMatch]);
+
   const grammarLessonsWithItems = (grammarLessonsQuery.data?.lessons ?? []).filter((l) => l.grammarCount > 0);
   const vocabLessonsWithItems = (vocabLessonsQuery.data?.lessons ?? []).filter((l) => l.vocabCount > 0);
   const selectedGrammarLesson = grammarLessonsWithItems.find((l) => l.id === grammarLessonId);
@@ -442,17 +453,28 @@ export default function GrammarVocabCombinerScreen() {
     setAiError(null);
   };
 
-  const handlePickRandomVocab = () => {
+  const handlePickRandomVocab = (collapseAfter = false) => {
     if (filteredCompatible.length === 0) return;
     if (filteredCompatible.length === 1) {
       setSelectedVocabId(filteredCompatible[0]!.vocabulary.id);
       resetAttempt();
+      if (collapseAfter) setStep2Expanded(false);
+      setTimeout(() => phraseInputRef.current?.focus(), 60);
       return;
     }
-    const pool = filteredCompatible.filter((c) => c.vocabulary.id !== selectedVocabId);
+    // Prefer compatible words not yet completed in this grammar session
+    const uncompleted = filteredCompatible.filter(
+      (c) => c.vocabulary.id !== selectedVocabId && !completedVocabIds[c.vocabulary.id]
+    );
+    const pool =
+      uncompleted.length > 0
+        ? uncompleted
+        : filteredCompatible.filter((c) => c.vocabulary.id !== selectedVocabId);
     const chosen = pool[Math.floor(Math.random() * pool.length)] ?? filteredCompatible[0]!;
     setSelectedVocabId(chosen.vocabulary.id);
     resetAttempt();
+    if (collapseAfter) setStep2Expanded(false);
+    setTimeout(() => phraseInputRef.current?.focus(), 60);
   };
 
   const handleNextVocab = () => {
@@ -461,6 +483,7 @@ export default function GrammarVocabCombinerScreen() {
     const next = filteredCompatible[(idx + 1) % filteredCompatible.length]!;
     setSelectedVocabId(next.vocabulary.id);
     resetAttempt();
+    setTimeout(() => phraseInputRef.current?.focus(), 60);
   };
 
   const handleCheck = async () => {
@@ -479,6 +502,9 @@ export default function GrammarVocabCombinerScreen() {
         }
       );
       setCheckResult(res);
+      if (res.result.overallPassed) {
+        setCompletedVocabIds((prev) => ({ ...prev, [currentMatch.vocabulary.id]: true }));
+      }
     } catch {
       const localGrammar: GrammarItem = {
         id: selectedGrammarId,
@@ -555,6 +581,9 @@ export default function GrammarVocabCombinerScreen() {
         quality: result.overallPassed ? 5 : 1,
       }).catch(() => {});
       setCheckResult({ result, xpEarned: result.overallPassed ? 15 : 3 });
+      if (result.overallPassed) {
+        setCompletedVocabIds((prev) => ({ ...prev, [currentMatch.vocabulary.id]: true }));
+      }
     } finally {
       setChecking(false);
     }
@@ -631,7 +660,7 @@ export default function GrammarVocabCombinerScreen() {
           </View>
           <View style={[styles.togglePill, { backgroundColor: theme.bgSoft, borderColor: theme.border }]}>
             <Text style={[styles.togglePillText, { color: theme.textSecondary }]}>
-              {step1Expanded ? 'Thu gọn' : 'Đổi mẫu'}
+              {step1Expanded ? 'Thu gọn' : 'Mở rộng / Đổi mẫu'}
             </Text>
             <Ionicons
               name={step1Expanded ? 'chevron-up' : 'chevron-down'}
@@ -641,9 +670,10 @@ export default function GrammarVocabCombinerScreen() {
           </View>
         </Pressable>
 
-        {/* Compact Selected Grammar Summary Bar */}
+        {/* Compact Selected Grammar Summary Bar (tap to expand/collapse) */}
         {currentGrammar && (
-          <View
+          <Pressable
+            onPress={() => setStep1Expanded((v) => !v)}
             style={[
               styles.selectedSummaryBar,
               { backgroundColor: theme.primarySoft, borderColor: theme.primary + '44' },
@@ -663,7 +693,7 @@ export default function GrammarVocabCombinerScreen() {
             <Text style={[styles.selectedSubText, { color: theme.primary }]} numberOfLines={1}>
               · {currentGrammar.meaningVi}
             </Text>
-          </View>
+          </Pressable>
         )}
 
         {step1Expanded && (
@@ -827,7 +857,10 @@ export default function GrammarVocabCombinerScreen() {
                       onPress={() => {
                         setSelectedGrammarId(g.id);
                         setSelectedVocabId(null);
+                        setCompletedVocabIds({});
                         resetAttempt();
+                        setStep1Expanded(false);
+                        setStep2Expanded(true);
                       }}
                       style={[
                         styles.choiceCard,
@@ -913,7 +946,7 @@ export default function GrammarVocabCombinerScreen() {
 
           <View style={styles.headerActions}>
             <Pressable
-              onPress={handlePickRandomVocab}
+              onPress={() => handlePickRandomVocab(true)}
               disabled={filteredCompatible.length === 0}
               style={[
                 styles.iconActionBtn,
@@ -931,6 +964,9 @@ export default function GrammarVocabCombinerScreen() {
               onPress={() => setStep2Expanded((v) => !v)}
               style={[styles.togglePill, { backgroundColor: theme.bgSoft, borderColor: theme.border }]}
             >
+              <Text style={[styles.togglePillText, { color: theme.textSecondary }]}>
+                {step2Expanded ? 'Thu gọn' : 'Mở rộng / Đổi từ'}
+              </Text>
               <Ionicons
                 name={step2Expanded ? 'chevron-up' : 'chevron-down'}
                 size={15}
@@ -940,9 +976,10 @@ export default function GrammarVocabCombinerScreen() {
           </View>
         </View>
 
-        {/* Compact Selected Vocab Summary Bar */}
+        {/* Compact Selected Vocab Summary Bar (tap to expand/collapse) */}
         {currentMatch && (
-          <View
+          <Pressable
+            onPress={() => setStep2Expanded((v) => !v)}
             style={[
               styles.selectedSummaryBar,
               { backgroundColor: theme.secondarySoft, borderColor: theme.secondary + '44' },
@@ -975,7 +1012,7 @@ export default function GrammarVocabCombinerScreen() {
                 {getCompactPosLabel(currentMatch.vocabulary.wordTypeCode, currentMatch.vocabulary.verbGroupNumber)}
               </Text>
             </View>
-          </View>
+          </Pressable>
         )}
 
         {step2Expanded && (
@@ -1166,6 +1203,7 @@ export default function GrammarVocabCombinerScreen() {
                 {filteredCompatible.slice(0, vocabVisibleCount).map((item) => {
                   const v = item.vocabulary;
                   const active = v.id === selectedVocabId;
+                  const done = Boolean(completedVocabIds[v.id]);
                   const posHex = getPosHex(v.wordTypeCode);
                   return (
                     <Pressable
@@ -1173,13 +1211,19 @@ export default function GrammarVocabCombinerScreen() {
                       onPress={() => {
                         setSelectedVocabId(v.id);
                         resetAttempt();
+                        setStep2Expanded(false);
+                        setTimeout(() => phraseInputRef.current?.focus(), 60);
                       }}
                       style={[
                         styles.choiceCard,
                         {
                           width: cardWidth,
-                          backgroundColor: active ? theme.primarySoft : theme.bgSoft,
-                          borderColor: active ? theme.primary : theme.border,
+                          backgroundColor: active
+                            ? theme.primarySoft
+                            : done
+                              ? theme.successSoft
+                              : theme.bgSoft,
+                          borderColor: active ? theme.primary : done ? theme.success : theme.border,
                         },
                       ]}
                     >
@@ -1190,7 +1234,11 @@ export default function GrammarVocabCombinerScreen() {
                         >
                           {v.kanji || v.hiragana}
                         </Text>
-                        {active && <Ionicons name="checkmark-circle" size={16} color={theme.primary} />}
+                        {active ? (
+                          <Ionicons name="checkmark-circle" size={16} color={theme.primary} />
+                        ) : done ? (
+                          <Ionicons name="checkmark-done-circle" size={16} color={theme.success} />
+                        ) : null}
                       </View>
                       {v.kanji && (
                         <Text style={[styles.vocabKana, { color: theme.primary }]} numberOfLines={1}>
@@ -1252,15 +1300,132 @@ export default function GrammarVocabCombinerScreen() {
               <Text style={[styles.stepTitle, { color: theme.text }]}>Chia thể & ghép ngữ pháp</Text>
             </View>
             {filteredCompatible.length > 1 && (
-              <Pressable
-                onPress={handleNextVocab}
-                style={[styles.iconActionBtn, { backgroundColor: theme.primarySoft, borderColor: theme.primary + '44' }]}
-              >
-                <Text style={[styles.iconActionText, { color: theme.primary }]}>Từ tiếp</Text>
-                <Ionicons name="arrow-forward" size={13} color={theme.primary} />
-              </Pressable>
+              <View style={styles.headerActions}>
+                <Pressable
+                  onPress={() => handlePickRandomVocab(false)}
+                  style={[styles.iconActionBtn, { backgroundColor: theme.secondarySoft, borderColor: theme.secondary + '44' }]}
+                >
+                  <Ionicons name="shuffle" size={13} color={theme.secondary} />
+                  <Text style={[styles.iconActionText, { color: theme.secondary }]}>Ngẫu nhiên</Text>
+                </Pressable>
+                <Pressable
+                  onPress={handleNextVocab}
+                  style={[styles.iconActionBtn, { backgroundColor: theme.primarySoft, borderColor: theme.primary + '44' }]}
+                >
+                  <Text style={[styles.iconActionText, { color: theme.primary }]}>Từ tiếp</Text>
+                  <Ionicons name="arrow-forward" size={13} color={theme.primary} />
+                </Pressable>
+              </View>
             )}
           </View>
+
+          {/* Inline Compatible Vocabulary Strip right inside Step 3 for fast typing practice */}
+          {filteredCompatible.length > 0 && (
+            <View style={{ marginTop: 10 }}>
+              <View style={styles.inlineCompatHead}>
+                <Text style={{ fontSize: 11.5, fontWeight: '800', color: theme.textMuted }}>
+                  Từ vựng tương thích để gõ ({filteredCompatible.length} từ
+                  {Object.keys(completedVocabIds).length > 0
+                    ? ` · ✓ ${Object.keys(completedVocabIds).length} đạt`
+                    : ''}
+                  ):
+                </Text>
+                {!step2Expanded && (
+                  <Pressable onPress={() => setStep2Expanded(true)} hitSlop={6}>
+                    <Text style={{ fontSize: 11.5, fontWeight: '800', color: theme.secondary }}>
+                      Mở bộ lọc đầy đủ ▾
+                    </Text>
+                  </Pressable>
+                )}
+              </View>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 6 }}>
+                {step3StripWords.map((entry) => {
+                  const v = entry.vocabulary;
+                  const isCurrent = v.id === selectedVocabId;
+                  const isDone = Boolean(completedVocabIds[v.id]);
+                  return (
+                    <Pressable
+                      key={`s3-v-${v.id}`}
+                      onPress={() => {
+                        setSelectedVocabId(v.id);
+                        resetAttempt();
+                        setTimeout(() => phraseInputRef.current?.focus(), 60);
+                      }}
+                      style={[
+                        styles.inlineWordChip,
+                        {
+                          backgroundColor: isCurrent
+                            ? theme.primary
+                            : isDone
+                              ? theme.successSoft
+                              : theme.bgSoft,
+                          borderColor: isCurrent
+                            ? theme.primary
+                            : isDone
+                              ? theme.success
+                              : theme.border,
+                        },
+                      ]}
+                    >
+                      {isDone && (
+                        <Ionicons
+                          name="checkmark-circle"
+                          size={13}
+                          color={isCurrent ? '#FFFFFF' : theme.success}
+                        />
+                      )}
+                      <Text
+                        style={{
+                          fontSize: 12.5,
+                          fontWeight: isCurrent ? '900' : '800',
+                          color: isCurrent ? '#FFFFFF' : theme.text,
+                        }}
+                      >
+                        {v.kanji || v.hiragana}
+                      </Text>
+                      {v.kanji && (
+                        <Text
+                          style={{
+                            fontSize: 11,
+                            fontWeight: '700',
+                            color: isCurrent ? 'rgba(255,255,255,0.9)' : theme.primary,
+                          }}
+                        >
+                          ({v.hiragana})
+                        </Text>
+                      )}
+                      <Text
+                        style={{
+                          fontSize: 11,
+                          fontWeight: '600',
+                          color: isCurrent ? 'rgba(255,255,255,0.88)' : theme.textMuted,
+                        }}
+                        numberOfLines={1}
+                      >
+                        · {v.primaryMeaningVi.slice(0, 14)}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+                {filteredCompatible.length > step3StripWords.length && (
+                  <Pressable
+                    onPress={() => setStep2Expanded(true)}
+                    style={[
+                      styles.inlineWordChip,
+                      {
+                        backgroundColor: theme.secondarySoft,
+                        borderColor: theme.secondary + '55',
+                      },
+                    ]}
+                  >
+                    <Text style={{ fontSize: 11.5, fontWeight: '800', color: theme.secondary }}>
+                      +{filteredCompatible.length - step3StripWords.length} từ nữa ▾
+                    </Text>
+                  </Pressable>
+                )}
+              </ScrollView>
+            </View>
+          )}
 
           <View style={[styles.targetBox, { backgroundColor: theme.bgSoft, borderColor: theme.border }]}>
             <View style={{ flex: 1 }}>
@@ -1318,6 +1483,7 @@ export default function GrammarVocabCombinerScreen() {
             1. Nhập đầy đủ cả dạng chia thể VÀ mẫu ngữ pháp (Kanji hoặc Hiragana):
           </Text>
           <TextInput
+            ref={phraseInputRef}
             value={userGrammarPhrase}
             onChangeText={setUserGrammarPhrase}
             onSubmitEditing={handleCheck}
@@ -1411,6 +1577,24 @@ export default function GrammarVocabCombinerScreen() {
               ))}
             </View>
           </View>
+
+          {filteredCompatible.length > 1 && (
+            <View style={{ flexDirection: 'row', gap: 10, marginTop: 12 }}>
+              <SakuraButton
+                title="Từ tương thích tiếp theo →"
+                icon="arrow-forward-circle"
+                onPress={handleNextVocab}
+                style={{ flex: 1.3 }}
+              />
+              <SakuraButton
+                title="Từ ngẫu nhiên"
+                icon="shuffle"
+                variant="outline"
+                onPress={() => handlePickRandomVocab(false)}
+                style={{ flex: 1 }}
+              />
+            </View>
+          )}
         </SakuraCard>
       )}
 
@@ -1635,6 +1819,22 @@ const styles = StyleSheet.create({
     padding: 11,
     borderRadius: 12,
     borderWidth: 1,
+  },
+  inlineCompatHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  inlineWordChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 999,
+    borderWidth: 1,
+    marginRight: 6,
   },
   ruleHint: { padding: 10, borderRadius: 10, marginTop: 6 },
   inputLbl: { fontSize: 12.5, fontWeight: '700', marginTop: 10, marginBottom: 5 },

@@ -1,21 +1,25 @@
-import Constants from 'expo-constants';
-import { Platform } from 'react-native';
-import { offlineDb } from '../storage/offlineDb';
-import { useAppStore } from '../store/useAppStore';
+import Constants from "expo-constants";
+import { Platform } from "react-native";
+import { offlineDb } from "../storage/offlineDb";
+import { useAppStore } from "../store/useAppStore";
 
 export function getApiBaseUrl(): string {
   const fromEnv = process.env.EXPO_PUBLIC_API_URL;
-  if (fromEnv) return fromEnv.replace(/\/$/, '');
+  if (fromEnv) return fromEnv.replace(/\/$/, "");
 
-  const fromExtra = (Constants.expoConfig?.extra as { apiBaseUrl?: string } | undefined)?.apiBaseUrl;
+  const fromExtra = (
+    Constants.expoConfig?.extra as { apiBaseUrl?: string } | undefined
+  )?.apiBaseUrl;
   if (fromExtra) {
-    if (Platform.OS === 'android' && fromExtra.includes('localhost')) {
-      return fromExtra.replace('localhost', '10.0.2.2').replace(/\/$/, '');
+    if (Platform.OS === "android" && fromExtra.includes("localhost")) {
+      return fromExtra.replace("localhost", "10.0.2.2").replace(/\/$/, "");
     }
-    return fromExtra.replace(/\/$/, '');
+    return fromExtra.replace(/\/$/, "");
   }
 
-  return Platform.OS === 'android' ? 'http://10.0.2.2:4000/api' : 'http://localhost:4000/api';
+  return Platform.OS === "android"
+    ? "http://10.0.2.2:4000/api"
+    : "http://192.168.10.3:4000/api";
 }
 
 export class ApiError extends Error {
@@ -31,21 +35,21 @@ export class ApiError extends Error {
 export async function apiRequest<T>(
   path: string,
   options: {
-    method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+    method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
     body?: unknown;
     auth?: boolean;
-  } = {}
+  } = {},
 ): Promise<T> {
-  const { method = 'GET', body, auth = true } = options;
+  const { method = "GET", body, auth = true } = options;
   const store = useAppStore.getState();
   const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
+    "Content-Type": "application/json",
   };
   if (auth && store.accessToken) {
     headers.Authorization = `Bearer ${store.accessToken}`;
   }
 
-  const url = `${getApiBaseUrl()}${path.startsWith('/') ? path : `/${path}`}`;
+  const url = `${getApiBaseUrl()}${path.startsWith("/") ? path : `/${path}`}`;
 
   let resp: Response;
   try {
@@ -57,15 +61,19 @@ export async function apiRequest<T>(
     if (store.isOfflineMode) store.setOfflineMode(false);
   } catch (networkErr) {
     store.setOfflineMode(true);
-    throw new ApiError(0, 'NETWORK_OFFLINE', 'Không có kết nối máy chủ. Đang chuyển sang dữ liệu Offline đã tải.');
+    throw new ApiError(
+      0,
+      "NETWORK_OFFLINE",
+      "Không có kết nối máy chủ. Đang chuyển sang dữ liệu Offline đã tải.",
+    );
   }
 
   // Attempt transparent refresh on 401
   if (resp.status === 401 && auth && store.refreshToken) {
     try {
       const refResp = await fetch(`${getApiBaseUrl()}/auth/refresh`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           refreshToken: store.refreshToken,
           deviceUid: store.deviceUid ?? undefined,
@@ -90,8 +98,8 @@ export async function apiRequest<T>(
   if (!resp.ok) {
     throw new ApiError(
       resp.status,
-      String(data.error || 'API_ERROR'),
-      String(data.message || `Yêu cầu thất bại (HTTP ${resp.status})`)
+      String(data.error || "API_ERROR"),
+      String(data.message || `Yêu cầu thất bại (HTTP ${resp.status})`),
     );
   }
 
@@ -107,22 +115,29 @@ export async function submitOrQueueReview(payload: {
   quality: 0 | 1 | 2 | 3 | 4 | 5;
 }) {
   try {
-    return await apiRequest<{ updated: boolean; xpEarned: number }>('/reviews/submit', {
-      method: 'POST',
-      body: payload,
-    });
+    return await apiRequest<{ updated: boolean; xpEarned: number }>(
+      "/reviews/submit",
+      {
+        method: "POST",
+        body: payload,
+      },
+    );
   } catch (err) {
     if (err instanceof ApiError && err.status === 0) {
       const mutId = `mut_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
       await offlineDb.enqueueSyncMutation({
         clientMutationId: mutId,
-        entityType: 'review',
+        entityType: "review",
         entityId: String(payload.itemId),
-        operation: 'review_submit',
+        operation: "review_submit",
         payload,
         clientTimestamp: new Date().toISOString(),
       });
-      return { updated: true, xpEarned: payload.quality >= 3 ? 10 : 3, queuedOffline: true };
+      return {
+        updated: true,
+        xpEarned: payload.quality >= 3 ? 10 : 3,
+        queuedOffline: true,
+      };
     }
     throw err;
   }
@@ -134,13 +149,16 @@ export async function syncPendingMutationsNow() {
   const pending = await offlineDb.listPendingSyncMutations();
   if (pending.length === 0) return { synced: 0 };
 
-  const res = await apiRequest<{ processed: number; serverTime: string }>('/sync/push', {
-    method: 'POST',
-    body: {
-      deviceUid: store.deviceUid || `dev_${Platform.OS}`,
-      mutations: pending,
+  const res = await apiRequest<{ processed: number; serverTime: string }>(
+    "/sync/push",
+    {
+      method: "POST",
+      body: {
+        deviceUid: store.deviceUid || `dev_${Platform.OS}`,
+        mutations: pending,
+      },
     },
-  });
+  );
   await offlineDb.clearSyncedMutations(pending.map((p) => p.clientMutationId));
   return { synced: res.processed, serverTime: res.serverTime };
 }

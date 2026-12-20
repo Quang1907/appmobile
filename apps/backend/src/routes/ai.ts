@@ -73,6 +73,8 @@ aiRouter.post('/correct-sentence', requireAuth, aiRateLimiter, async (req, res, 
       .object({
         sentence: z.string().min(1).max(600),
         jlptCode: z.enum(['N5', 'N4', 'N3', 'N2', 'N1']).optional().default('N5'),
+        writingPromptId: z.number().int().positive().optional(),
+        grammarId: z.number().int().positive().optional(),
       })
       .parse(req.body);
 
@@ -82,6 +84,8 @@ aiRouter.post('/correct-sentence', requireAuth, aiRateLimiter, async (req, res, 
       taskType: 'sentence_correction',
       message: body.sentence,
       jlptCode: body.jlptCode,
+      writingPromptId: body.writingPromptId,
+      grammarId: body.grammarId,
     });
     const quota = await getUserAiQuota(req.user!.id, req.user!.plan);
     res.json({ data, quota });

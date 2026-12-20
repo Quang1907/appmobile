@@ -24,6 +24,7 @@ interface LessonApi {
   titleVi: string;
   titleJa: string;
   summaryVi: string;
+  studyNotesVi?: string | null;
   estimatedMinutes: number;
   isFree: boolean;
   vocabCount: number;
@@ -148,10 +149,10 @@ export default function LessonListScreen() {
               {ls.titleJa}
             </Text>
 
-            {/* Grammar points inside this lesson */}
+            {/* Grammar points inside this lesson (cap preview to 6 chips for readability) */}
             {(ls.grammarList ?? []).length > 0 && (
               <View style={styles.grammarPreviewWrap}>
-                {ls.grammarList.map((g) => (
+                {ls.grammarList.slice(0, 6).map((g) => (
                   <View
                     key={g.id}
                     style={[
@@ -167,7 +168,25 @@ export default function LessonListScreen() {
                     </Text>
                   </View>
                 ))}
+                {ls.grammarList.length > 6 && (
+                  <View
+                    style={[
+                      styles.grammarChip,
+                      { backgroundColor: theme.primarySoft, borderColor: theme.primary + '55' },
+                    ]}
+                  >
+                    <Text style={{ fontSize: 11, fontWeight: '900', color: theme.primary }}>
+                      +{ls.grammarList.length - 6} mẫu nữa
+                    </Text>
+                  </View>
+                )}
               </View>
+            )}
+
+            {ls.studyNotesVi && (
+              <Text style={{ fontSize: 11.5, color: theme.textMuted, marginTop: 6, lineHeight: 16.5 }} numberOfLines={2}>
+                📌 {ls.studyNotesVi}
+              </Text>
             )}
 
             {/* 4 real lesson counts */}

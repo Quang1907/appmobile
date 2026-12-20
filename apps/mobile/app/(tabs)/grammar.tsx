@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { JlptBadge } from '../../src/components/PosBadge';
 import {
@@ -23,6 +23,8 @@ interface GrammarListItem {
   titleRomaji: string;
   meaningVi: string;
   summaryVi: string;
+  nuanceVi?: string | null;
+  exceptionsVi?: string | null;
   jlptCode: string;
   lessonId: number | null;
   lessonNumber: number | null;
@@ -45,6 +47,11 @@ export default function GrammarBrowserScreen() {
   const [jlpt, setJlpt] = useState('ALL');
   const [lessonId, setLessonId] = useState<number | null>(null);
   const [search, setSearch] = useState('');
+  const [visibleCount, setVisibleCount] = useState(30);
+
+  useEffect(() => {
+    setVisibleCount(30);
+  }, [jlpt, lessonId, search]);
 
   const lessonsQuery = useQuery({
     queryKey: ['grammar-tab-lessons', jlpt],
@@ -82,6 +89,8 @@ export default function GrammarBrowserScreen() {
               titleRomaji: String(g.title_romaji ?? ''),
               meaningVi: String(g.meaning_vi ?? ''),
               summaryVi: String(g.summary_vi ?? ''),
+              nuanceVi: g.nuance_vi ? String(g.nuance_vi) : null,
+              exceptionsVi: g.exceptions_vi ? String(g.exceptions_vi) : null,
               jlptCode: String(g.jlptCode ?? 'N5'),
               lessonId: g.lesson_id ? Number(g.lesson_id) : null,
               lessonNumber: null,
@@ -158,7 +167,7 @@ export default function GrammarBrowserScreen() {
         empty={!isLoading && (data?.items.length ?? 0) === 0}
         onRetry={() => refetch()}
       >
-        {(data?.items ?? []).map((g) => (
+        {(data?.items ?? []).slice(0, visibleCount).map((g) => (
           <SakuraCard key={g.id} onPress={() => router.push(`/grammar/${g.id}`)} style={{ marginBottom: 12 }}>
             <View style={styles.topRow}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
@@ -189,6 +198,11 @@ export default function GrammarBrowserScreen() {
             <Text style={{ fontSize: 13, color: theme.textSecondary, marginTop: 6, lineHeight: 19 }}>
               {g.summaryVi}
             </Text>
+            {g.exceptionsVi && (
+              <Text style={{ fontSize: 12, color: theme.warning, fontWeight: '700', marginTop: 5 }} numberOfLines={2}>
+                ⚠️ Lưu ý: {g.exceptionsVi}
+              </Text>
+            )}
 
             <View style={styles.btnRow}>
               <SakuraButton
@@ -210,6 +224,16 @@ export default function GrammarBrowserScreen() {
             </View>
           </SakuraCard>
         ))}
+
+        {(data?.items.length ?? 0) > visibleCount && (
+          <SakuraButton
+            title={`Xem thêm ngữ pháp (đang hiện ${visibleCount} / ${data?.items.length ?? 0} mẫu)`}
+            icon="chevron-down-circle"
+            variant="outline"
+            onPress={() => setVisibleCount((c) => c + 30)}
+            style={{ marginBottom: 16 }}
+          />
+        )}
       </SakuraStateView>
     </SakuraScreen>
   );

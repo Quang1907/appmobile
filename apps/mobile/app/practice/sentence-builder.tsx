@@ -1,12 +1,14 @@
+import type { JlptCode } from '@sakura/shared';
 import { useQuery } from '@tanstack/react-query';
 import React, { useEffect, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated, { LinearTransition, ZoomIn } from 'react-native-reanimated';
 import { ChibiMascot } from '../../src/components/ChibiMascot';
 import { JlptBadge } from '../../src/components/PosBadge';
 import {
   SakuraButton,
   SakuraCard,
+  SakuraChip,
   SakuraScreen,
   SakuraStateView,
   SpeakButton,
@@ -24,8 +26,11 @@ interface SentenceItem {
   tokens: Array<{ token_order: number; surface_ja: string; reading_kana: string; grammatical_role_vi: string }>;
 }
 
+const JLPT_FILTERS: Array<'ALL' | JlptCode> = ['ALL', 'N5', 'N4', 'N3', 'N2', 'N1'];
+
 export default function SentenceBuilderScreen() {
   const theme = useSakuraTheme();
+  const [jlpt, setJlpt] = useState<'ALL' | JlptCode>('ALL');
   const [idx, setIdx] = useState(0);
   const [available, setAvailable] = useState<Array<{ key: string; text: string }>>([]);
   const [selected, setSelected] = useState<Array<{ key: string; text: string }>>([]);
@@ -33,12 +38,21 @@ export default function SentenceBuilderScreen() {
   const [checking, setChecking] = useState(false);
 
   const { data, isLoading, error, refetch } = useQuery({
-    queryKey: ['sentences-builder'],
-    queryFn: () => apiRequest<{ items: SentenceItem[] }>('/sentences?limit=25'),
+    queryKey: ['sentences-builder', jlpt],
+    queryFn: () => {
+      const qs = new URLSearchParams({ limit: '100', tokenizedOnly: '1' });
+      if (jlpt !== 'ALL') qs.set('jlpt', jlpt);
+      return apiRequest<{ total: number; items: SentenceItem[] }>(`/sentences?${qs.toString()}`);
+    },
   });
 
   const items = (data?.items ?? []).filter((s) => s.tokens.length >= 2);
+  const totalAvailable = data?.total ?? items.length;
   const current = items[idx % Math.max(1, items.length)];
+
+  useEffect(() => {
+    setIdx(0);
+  }, [jlpt]);
 
   useEffect(() => {
     if (!current) return;
@@ -60,6 +74,13 @@ export default function SentenceBuilderScreen() {
     setSelected((prev) => prev.filter((t) => t.key !== tile.key));
     setAvailable((prev) => [...prev, tile]);
     setResult(null);
+  };
+
+  const handleRandom = () => {
+    if (items.length <= 1) return;
+    let next = Math.floor(Math.random() * items.length);
+    if (next === idx % items.length) next = (idx + 1) % items.length;
+    setIdx(next);
   };
 
   const handleCheck = async () => {
@@ -91,21 +112,37 @@ export default function SentenceBuilderScreen() {
       <ChibiMascot
         mood={result?.isCorrect ? 'celebrate' : 'guide'}
         size={64}
-        message="Chạm lần lượt vào các mảnh từ tiếng Nhật để sắp xếp thành câu đúng nghĩa và tự nhiên nhất!"
+        message={`Kho ${totalAvailable} câu luyện ghép mảnh từ (${jlpt === 'ALL' ? 'N5–N1' : jlpt})! Chạm lần lượt các thẻ để tạo thành câu tiếng Nhật tự nhiên.`}
       />
 
-      <SakuraStateView loading={isLoading} error={error ? (error as Error).message : null} empty={!isLoading && !current} onRetry={() => refetch()}>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 12 }}>
+        {JLPT_FILTERS.map((lv) => (
+          <SakuraChip
+            key={lv}
+            label={lv === 'ALL' ? 'Tất cả JLPT' : lv}
+            active={jlpt === lv}
+            onPress={() => setJlpt(lv)}
+          />
+        ))}
+      </ScrollView>
+
+      <SakuraStateView
+        loading={isLoading}
+        error={error ? (error as Error).message : null}
+        empty={!isLoading && !current}
+        onRetry={() => refetch()}
+      >
         {current && (
-          <SakuraCard style={{ marginTop: 14 }}>
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-              <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
+          <SakuraCard style={{ marginTop: 6 }}>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
+              <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
                 <JlptBadge level={current.jlptCode} />
                 {current.grammarTitleJa && (
                   <Text style={{ fontSize: 13, fontWeight: '800', color: theme.secondary }}>{current.grammarTitleJa}</Text>
                 )}
               </View>
               <Text style={{ fontSize: 12, color: theme.textMuted, fontWeight: '700' }}>
-                Câu {(idx % items.length) + 1}/{items.length}
+                Câu {(idx % items.length) + 1}/{items.length} (Kho {totalAvailable} câu)
               </Text>
             </View>
 
@@ -145,9 +182,10 @@ export default function SentenceBuilderScreen() {
               ))}
             </View>
 
-            <View style={{ flexDirection: 'row', gap: 10, marginTop: 16 }}>
-              <SakuraButton title="Kiểm tra câu" icon="checkmark-circle" loading={checking} disabled={selected.length === 0} onPress={handleCheck} style={{ flex: 1 }} />
-              <SakuraButton title="Câu tiếp theo" icon="arrow-forward" variant="outline" onPress={() => setIdx((i) => i + 1)} style={{ flex: 1 }} />
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 16 }}>
+              <SakuraButton title="Kiểm tra câu" icon="checkmark-circle" loading={checking} disabled={selected.length === 0} onPress={handleCheck} style={{ flex: 1, minWidth: 140 }} />
+              <SakuraButton title="Ngẫu nhiên" icon="shuffle" variant="secondary" onPress={handleRandom} style={{ minWidth: 120 }} />
+              <SakuraButton title="Câu tiếp theo" icon="arrow-forward" variant="outline" onPress={() => setIdx((i) => i + 1)} style={{ flex: 1, minWidth: 140 }} />
             </View>
 
             {result && (
