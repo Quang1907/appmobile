@@ -6,7 +6,7 @@ import type {
 } from './offlineTypes';
 
 const DB_NAME = 'SakuraJapaneseOfflineDB';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 
 function openDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -25,6 +25,9 @@ function openDb(): Promise<IDBDatabase> {
       }
       if (!db.objectStoreNames.contains('sync_mutations')) {
         db.createObjectStore('sync_mutations', { keyPath: 'clientMutationId' });
+      }
+      if (!db.objectStoreNames.contains('api_cache')) {
+        db.createObjectStore('api_cache', { keyPath: 'cacheKey' });
       }
     };
     req.onsuccess = () => resolve(req.result);
@@ -104,6 +107,37 @@ export const offlineDb: OfflineStorageAdapter = {
       return bundles.flatMap((b) => b.grammar || []);
     } catch {
       return [];
+    }
+  },
+
+  async getAllOfflineBundles(): Promise<OfflineBundleData[]> {
+    try {
+      return await runTx<OfflineBundleData[]>('bundles', 'readonly', (s) => s.getAll());
+    } catch {
+      return [];
+    }
+  },
+
+  async getCachedResponse<T = unknown>(cacheKey: string): Promise<T | null> {
+    try {
+      const rec = await runTx<{ cacheKey: string; data: T; updatedAt: string } | undefined>(
+        'api_cache',
+        'readonly',
+        (s) => s.get(cacheKey)
+      );
+      return rec ? rec.data : null;
+    } catch {
+      return null;
+    }
+  },
+
+  async setCachedResponse(cacheKey: string, data: unknown): Promise<void> {
+    try {
+      await runTx('api_cache', 'readwrite', (s) =>
+        s.put({ cacheKey, data, updatedAt: new Date().toISOString() })
+      );
+    } catch {
+      // Ignore quota / private browsing errors
     }
   },
 

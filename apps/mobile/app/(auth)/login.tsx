@@ -4,6 +4,7 @@ import { Platform, StyleSheet, Text, TextInput, View } from 'react-native';
 import { ChibiMascot } from '../../src/components/ChibiMascot';
 import { SakuraButton, SakuraCard, SakuraScreen } from '../../src/components/SakuraPrimitives';
 import { apiRequest } from '../../src/services/api';
+import { sakuraAlert } from '../../src/store/useAlertStore';
 import { useAppStore, type AppSettings, type UserProfile } from '../../src/store/useAppStore';
 import { useSakuraTheme } from '../../src/theme/sakuraTheme';
 
@@ -40,7 +41,9 @@ export default function LoginScreen() {
       setSession(res);
       router.replace('/(tabs)');
     } catch (e) {
-      setError((e as Error).message);
+      const msg = (e as Error).message;
+      setError(msg);
+      sakuraAlert.error('Đăng nhập chưa thành công', msg);
     } finally {
       setLoading(false);
     }

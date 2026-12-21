@@ -12,6 +12,7 @@ import {
   SectionHeader,
 } from '../src/components/SakuraPrimitives';
 import { apiRequest } from '../src/services/api';
+import { sakuraAlert } from '../src/store/useAlertStore';
 import { useAppStore } from '../src/store/useAppStore';
 import { useSakuraTheme } from '../src/theme/sakuraTheme';
 
@@ -76,12 +77,18 @@ export default function StatsAndChibiScreen() {
     );
   }
 
-  const equipItem = async (patch: { chibiCharacter?: string; chibiOutfit?: string; chibiAccessory?: string }) => {
+  const equipItem = async (
+    patch: { chibiCharacter?: string; chibiOutfit?: string; chibiAccessory?: string },
+    labelVi: string
+  ) => {
     setSavingWardrobe(true);
     try {
       await apiRequest('/auth/profile', { method: 'PATCH', body: patch });
       updateUser(patch);
       refetch();
+      sakuraAlert.success('Đã thay trang phục Chibi!', `Nhân vật Sakura của bạn đã mặc "${labelVi}".`);
+    } catch (e) {
+      sakuraAlert.error('Không thể đổi trang phục', (e as Error).message);
     } finally {
       setSavingWardrobe(false);
     }
@@ -143,7 +150,18 @@ export default function StatsAndChibiScreen() {
                     key={o.id}
                     label={o.unlocked ? `👘 ${o.nameVi}` : `🔒 ${o.nameVi} (${o.unlockXp} XP)`}
                     active={data.chibiWardrobe.selectedOutfit === o.id}
-                    onPress={() => o.unlocked && !savingWardrobe && equipItem({ chibiOutfit: o.id })}
+                    onPress={() => {
+                      if (savingWardrobe) return;
+                      if (!o.unlocked) {
+                        sakuraAlert.info(
+                          'Trang phục Chibi chưa mở khóa',
+                          `Bạn cần đạt ${o.unlockXp} XP (hiện có ${data.overview.xp} XP) để mở khóa trang phục "${o.nameVi}". Hãy tiếp tục luyện chia thể, viết Kanji và ôn SRS nhé!`,
+                          { badge: `Cần ${o.unlockXp} XP` }
+                        );
+                        return;
+                      }
+                      equipItem({ chibiOutfit: o.id }, o.nameVi);
+                    }}
                   />
                 ))}
               </View>
@@ -156,7 +174,18 @@ export default function StatsAndChibiScreen() {
                     label={a.unlocked ? `✨ ${a.nameVi}` : `🔒 ${a.nameVi} (${a.unlockXp} XP)`}
                     color={theme.secondary}
                     active={data.chibiWardrobe.selectedAccessory === a.id}
-                    onPress={() => a.unlocked && !savingWardrobe && equipItem({ chibiAccessory: a.id })}
+                    onPress={() => {
+                      if (savingWardrobe) return;
+                      if (!a.unlocked) {
+                        sakuraAlert.info(
+                          'Phụ kiện Chibi chưa mở khóa',
+                          `Bạn cần đạt ${a.unlockXp} XP (hiện có ${data.overview.xp} XP) để mở khóa phụ kiện "${a.nameVi}".`,
+                          { badge: `Cần ${a.unlockXp} XP` }
+                        );
+                        return;
+                      }
+                      equipItem({ chibiAccessory: a.id }, a.nameVi);
+                    }}
                   />
                 ))}
               </View>

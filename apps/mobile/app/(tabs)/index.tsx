@@ -21,6 +21,7 @@ const PRACTICE_TILES: Array<{
   route: string;
   color: string;
 }> = [
+  { title: 'Trung tâm Thông minh', subtitle: 'FSRS · Gom nhóm lỗi · AI Advisor', icon: 'analytics', route: '/learning-center', color: '#7C3AED' },
   { title: 'Ghép Từ + Ngữ pháp', subtitle: 'Chọn ngữ pháp → chia thể → đặt câu', icon: 'git-merge', route: '/practice/grammar-vocab', color: '#E85D88' },
   { title: 'Luyện chia thể', subtitle: 'Nhóm 1, 2, 3 · Tính từ い/な', icon: 'swap-horizontal', route: '/practice/conjugation', color: '#DB2777' },
   { title: 'Tạo câu tiếng Nhật', subtitle: 'Ghép thẻ từ & kiểm tra trật tự', icon: 'extension-puzzle', route: '/practice/sentence-builder', color: '#8B6CE8' },
@@ -31,8 +32,10 @@ const PRACTICE_TILES: Array<{
   { title: 'Luyện viết câu', subtitle: 'Tập viết câu & AI sửa lỗi', icon: 'create', route: '/practice/writing', color: '#EC4899' },
   { title: 'Flashcards SRS', subtitle: 'Lật thẻ từ vựng & Kanji nhanh', icon: 'albums', route: '/practice/flashcards', color: '#A855F7' },
   { title: 'Sakura Mini-Game', subtitle: 'Thử thách phản xạ nhận XP', icon: 'game-controller', route: '/practice/minigame', color: '#F43F5E' },
-  { title: 'Bộ thủ Kanji', subtitle: '43 bộ thủ cốt lõi & mẹo nhớ', icon: 'grid', route: '/radicals', color: '#0891B2' },
+  { title: 'Bộ thủ Kanji', subtitle: '214 bộ thủ cốt lõi & mẹo nhớ', icon: 'grid', route: '/radicals', color: '#0891B2' },
   { title: 'Offline & Đồng bộ', subtitle: 'Tải gói N5–N1 học không mạng', icon: 'cloud-download', route: '/offline', color: '#14B8A6' },
+  { title: 'Tìm kiếm tổng hợp', subtitle: 'Tra nhanh TV, Kanji, Ngữ pháp, Bài học', icon: 'search', route: '/search', color: '#2563EB' },
+  { title: 'Góp ý & Báo lỗi', subtitle: 'Đề xuất cải tiến & theo dõi phản hồi', icon: 'chatbox-ellipses', route: '/feedback', color: '#D97706' },
 ];
 
 export default function HomeDashboardScreen() {
@@ -83,6 +86,18 @@ export default function HomeDashboardScreen() {
             </Pressable>
           )}
           <Pressable
+            onPress={() => router.push('/search')}
+            style={[styles.iconCircle, { backgroundColor: theme.card, borderColor: theme.border }]}
+          >
+            <Ionicons name="search" size={19} color={theme.primary} />
+          </Pressable>
+          <Pressable
+            onPress={() => router.push('/feedback')}
+            style={[styles.iconCircle, { backgroundColor: theme.card, borderColor: theme.border }]}
+          >
+            <Ionicons name="chatbox-ellipses-outline" size={19} color={theme.warning} />
+          </Pressable>
+          <Pressable
             onPress={() => router.push('/stats')}
             style={[styles.iconCircle, { backgroundColor: theme.card, borderColor: theme.border }]}
           >
@@ -96,6 +111,36 @@ export default function HomeDashboardScreen() {
           </Pressable>
         </View>
       </View>
+
+      {/* Global Unified Search Bar (Vocabulary · Kanji · Grammar · Lessons) */}
+      <SakuraCard style={{ marginBottom: 12, padding: 11 }}>
+        <Pressable
+          onPress={() => router.push('/search')}
+          style={[styles.globalSearchBar, { backgroundColor: theme.bgSoft, borderColor: theme.borderStrong }]}
+        >
+          <Ionicons name="search" size={18} color={theme.primary} />
+          <Text style={{ fontSize: 13.5, color: theme.textMuted, flex: 1 }} numberOfLines={1}>
+            Tìm kiếm nhanh Từ vựng, Kanji, Ngữ pháp, Bài học...
+          </Text>
+          <Ionicons name="arrow-forward-circle" size={20} color={theme.primary} />
+        </Pressable>
+        <View style={styles.quickScopeRow}>
+          {[
+            { label: '🔤 Từ vựng', scope: 'vocabulary' },
+            { label: '漢 Kanji', scope: 'kanji' },
+            { label: '🧩 Ngữ pháp', scope: 'grammar' },
+            { label: '📚 Bài học', scope: 'lessons' },
+          ].map((sc) => (
+            <Pressable
+              key={sc.scope}
+              onPress={() => router.push(`/search?scope=${sc.scope}` as never)}
+              style={[styles.quickScopeChip, { backgroundColor: theme.primarySoft, borderColor: theme.primary + '44' }]}
+            >
+              <Text style={{ fontSize: 11.5, fontWeight: '800', color: theme.primary }}>{sc.label}</Text>
+            </Pressable>
+          ))}
+        </View>
+      </SakuraCard>
 
       {isOfflineMode && (
         <SakuraCard style={{ backgroundColor: theme.warningSoft, borderColor: theme.warning, marginBottom: 12, padding: 12 }}>
@@ -254,8 +299,29 @@ const styles = StyleSheet.create({
   topBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 },
   brandSmall: { fontSize: 12, fontWeight: '900', letterSpacing: 1 },
   greeting: { fontSize: 21, fontWeight: '800', marginTop: 2 },
-  topActions: { flexDirection: 'row', gap: 8 },
-  iconCircle: { width: 42, height: 42, borderRadius: 21, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  topActions: { flexDirection: 'row', gap: 6 },
+  iconCircle: { width: 38, height: 38, borderRadius: 19, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  globalSearchBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    borderWidth: 1.5,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  quickScopeRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginTop: 8,
+  },
+  quickScopeChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 4.5,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
   statRow: { flexDirection: 'row', gap: 10, marginTop: 14 },
   statBox: { flex: 1, borderRadius: 12, paddingVertical: 10, alignItems: 'center' },
   statVal: { fontSize: 17, fontWeight: '900' },

@@ -23,6 +23,7 @@ import {
   SpeakButton,
 } from '../../src/components/SakuraPrimitives';
 import { apiRequest } from '../../src/services/api';
+import { sakuraAlert } from '../../src/store/useAlertStore';
 import { useAppStore } from '../../src/store/useAppStore';
 import { useSakuraTheme } from '../../src/theme/sakuraTheme';
 
@@ -271,7 +272,12 @@ export default function WritingPracticeScreen() {
   const handleCorrect = async () => {
     if (!text.trim() || !current) return;
     if (!accessToken) {
-      router.push('/(auth)/login');
+      sakuraAlert.confirm(
+        'Đăng nhập để AI chấm & sửa câu',
+        'Đăng nhập tài khoản Sakura để gửi câu cho AI Sakura Sensei chấm điểm, sửa lỗi tự nhiên và lưu lịch sử luyện viết.',
+        () => router.push('/(auth)/login'),
+        { primaryLabel: 'Đăng nhập ngay', secondaryLabel: 'Để sau' }
+      );
       return;
     }
     setError(null);
@@ -305,7 +311,9 @@ export default function WritingPracticeScreen() {
         },
       }).catch(() => {});
     } catch (e) {
-      setError((e as Error).message);
+      const msg = (e as Error).message;
+      setError(msg);
+      sakuraAlert.error('Không thể chấm bài viết', msg);
     } finally {
       setLoading(false);
     }

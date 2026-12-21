@@ -3,6 +3,11 @@ import { z } from 'zod';
 import { queryRows } from '../db/pool.js';
 import { optionalAuth, requireAuth } from '../middleware/auth.js';
 import { recordSkillAttempt } from '../services/progressService.js';
+import {
+  generatePersonalizedExercises,
+  getReviewSchedule,
+  getTodayReviews,
+} from '../services/smartLearningService.js';
 
 export const reviewsRouter = Router();
 
@@ -123,6 +128,41 @@ reviewsRouter.get('/queue', requireAuth, async (req, res, next) => {
   }
 });
 
+reviewsRouter.get('/today', requireAuth, async (req, res, next) => {
+  try {
+    const data = await getTodayReviews(req.user!.id);
+    res.json(data);
+  } catch (err) {
+    next(err);
+  }
+});
+
+reviewsRouter.get('/schedule', requireAuth, async (req, res, next) => {
+  try {
+    const schedule = await getReviewSchedule(req.user!.id);
+    res.json(schedule);
+  } catch (err) {
+    next(err);
+  }
+});
+
+reviewsRouter.post('/generate', requireAuth, async (req, res, next) => {
+  try {
+    const body = z
+      .object({
+        rootCauseCode: z.string().max(64).optional(),
+        categoryCode: z.string().max(32).optional(),
+        limit: z.number().int().min(3).max(12).optional().default(6),
+      })
+      .parse(req.body ?? {});
+
+    const generated = await generatePersonalizedExercises(req.user!.id, body);
+    res.json(generated);
+  } catch (err) {
+    next(err);
+  }
+});
+
 reviewsRouter.post('/submit', requireAuth, async (req, res, next) => {
   try {
     const body = z
@@ -131,6 +171,41 @@ reviewsRouter.post('/submit', requireAuth, async (req, res, next) => {
         itemId: z.number().int().positive(),
         quality: z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5)]),
         durationSeconds: z.number().int().min(1).max(600).optional().default(12),
+        responseTimeMs: z.number().int().min(0).max(600000).optional(),
+        hintsUsed: z.number().int().min(0).max(20).optional().default(0),
+        competency: z
+          .enum([
+            'kanji_recognition',
+            'kanji_writing',
+            'vocab_recognition',
+            'vocab_recall',
+            'grammar_understanding',
+            'grammar_application',
+            'conjugation',
+            'sentence_construction',
+            'listening_comprehension',
+            'reading_comprehension',
+            'speaking_ability',
+          ])
+          .optional(),
+        reviewMode: z
+          .enum([
+            'recognition',
+            'recall',
+            'typing',
+            'listening',
+            'kanji_writing',
+            'conjugation',
+            'sentence_building',
+            'conversation',
+            'grammar_application',
+          ])
+          .optional()
+          .default('recall'),
+        userAnswer: z.string().max(500).nullable().optional(),
+        expectedAnswer: z.string().max(500).nullable().optional(),
+        promptJa: z.string().max(400).nullable().optional(),
+        isNewContext: z.boolean().optional(),
       })
       .parse(req.body);
 
@@ -141,6 +216,14 @@ reviewsRouter.post('/submit', requireAuth, async (req, res, next) => {
       isCorrect: body.quality >= 3,
       quality: body.quality,
       durationSeconds: body.durationSeconds,
+      responseTimeMs: body.responseTimeMs,
+      hintsUsed: body.hintsUsed,
+      competency: body.competency ?? null,
+      reviewMode: body.reviewMode,
+      userAnswer: body.userAnswer ?? null,
+      expectedAnswer: body.expectedAnswer ?? null,
+      promptJa: body.promptJa ?? null,
+      isNewContext: body.isNewContext ?? false,
       activityType: 'srs_review',
     });
 

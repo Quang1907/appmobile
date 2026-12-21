@@ -3,6 +3,7 @@ import React, { useState } from 'react';
 import { StyleSheet, Text, TextInput } from 'react-native';
 import { SakuraButton, SakuraCard, SakuraScreen } from '../../src/components/SakuraPrimitives';
 import { apiRequest } from '../../src/services/api';
+import { sakuraAlert } from '../../src/store/useAlertStore';
 import { useSakuraTheme } from '../../src/theme/sakuraTheme';
 
 export default function ForgotPasswordScreen() {
@@ -26,11 +27,15 @@ export default function ForgotPasswordScreen() {
         auth: false,
         body: { email: email.trim() },
       });
-      setMessage(res.devResetCode ? `${res.message} (Mã test dev: ${res.devResetCode})` : res.message);
+      const msg = res.devResetCode ? `${res.message} (Mã test dev: ${res.devResetCode})` : res.message;
+      setMessage(msg);
       if (res.devResetCode) setResetCode(res.devResetCode);
       setStep('reset');
+      sakuraAlert.success('Đã gửi mã khôi phục', msg);
     } catch (e) {
-      setError((e as Error).message);
+      const msg = (e as Error).message;
+      setError(msg);
+      sakuraAlert.error('Không thể gửi mã khôi phục', msg);
     } finally {
       setLoading(false);
     }
@@ -46,9 +51,14 @@ export default function ForgotPasswordScreen() {
         body: { email: email.trim(), resetCode: resetCode.trim(), newPassword },
       });
       setMessage(res.message);
-      setTimeout(() => router.replace('/(auth)/login'), 1200);
+      sakuraAlert.success('Đổi mật khẩu thành công!', res.message, {
+        primaryLabel: 'Về màn hình đăng nhập',
+        onConfirm: () => router.replace('/(auth)/login'),
+      });
     } catch (e) {
-      setError((e as Error).message);
+      const msg = (e as Error).message;
+      setError(msg);
+      sakuraAlert.error('Đặt lại mật khẩu thất bại', msg);
     } finally {
       setLoading(false);
     }

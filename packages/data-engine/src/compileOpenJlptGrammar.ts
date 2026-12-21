@@ -13,6 +13,7 @@ import {
   type WordTypeCode,
 } from '@sakura/shared';
 import { FULL_EXPANSION_LESSONS } from './datasets/fullCurriculumLessons.js';
+import { cleanConnector, sanitizeCompatibilityAffixes } from './compatSanitizer.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -155,14 +156,7 @@ const FORM_LABEL_VI: Record<string, string> = {
   noun_da: 'Danh từ + だ',
 };
 
-function cleanConnector(raw: string): string {
-  return raw
-    .replace(/[()（）]/g, '')
-    .replace(/^[〜～~\s+]+/, '')
-    .replace(/[\s+。、]+$/, '')
-    .replace(/\s+/g, '')
-    .trim();
-}
+// cleanConnector and sanitizeCompatibilityAffixes are imported from ./compatSanitizer.js
 
 function extractMainSuffix(g: CompiledOpenJlptGrammar): { suffixJa: string; suffixKana: string } {
   // Prefer clean Japanese portion of the pattern
@@ -247,9 +241,11 @@ function deriveCompatibilityRules(g: CompiledOpenJlptGrammar): DerivedCompatRule
     if (seen.has(dedupKey)) return;
     seen.add(dedupKey);
 
-    const suffixJa = suffixJaRaw.slice(0, 60);
-    const suffixKana = (suffixKanaRaw || suffixJa).slice(0, 60);
-    const exPair = buildExamplePair(wordTypeCode, form, prefixJa, suffixJa);
+    const sanitized = sanitizeCompatibilityAffixes(form, prefixJa, suffixJaRaw, suffixKanaRaw);
+    const cleanPrefixJa = sanitized.prefixJa;
+    const suffixJa = sanitized.suffixJa;
+    const suffixKana = sanitized.suffixKana;
+    const exPair = buildExamplePair(wordTypeCode, form, cleanPrefixJa, suffixJa);
     const formDesc = FORM_LABEL_VI[form] ?? form;
     const wtLabel =
       wordTypeCode === 'verb_group1'
@@ -264,17 +260,18 @@ function deriveCompatibilityRules(g: CompiledOpenJlptGrammar): DerivedCompatRule
                 ? 'Tính từ đuôi な'
                 : 'Danh từ';
 
+    const prefixText = cleanPrefixJa ? `Đặt 「${cleanPrefixJa}」 phía trước, chia ` : 'Chia ';
     const suffixText = suffixJa ? ` rồi ghép với 「${suffixJa}」` : '';
     rules.push({
       wordTypeCode,
       verbGroupCode,
       requiredConjugation: form,
-      prefixJa: prefixJa.slice(0, 30),
+      prefixJa: cleanPrefixJa,
       suffixJa,
       suffixKana,
       followingClauseType: clauseType,
       followingClauseHintVi: g.followingClauseRuleVi.slice(0, 290),
-      transformationRuleVi: `Chia ${wtLabel} sang ${formDesc}${suffixText}.`,
+      transformationRuleVi: `${prefixText}${wtLabel} sang ${formDesc}${suffixText}.`,
       exceptionNotesVi: g.exceptionsVi ? g.exceptionsVi.slice(0, 290) : null,
       exampleBaseJa: exPair?.base ?? null,
       exampleTransformedJa: exPair?.transformed ?? null,
@@ -297,19 +294,19 @@ function deriveCompatibilityRules(g: CompiledOpenJlptGrammar): DerivedCompatRule
     if (tokenIdx === -1) tokenIdx = 0;
 
     const token = parts[tokenIdx]!;
+    const prefixParts = parts.slice(0, tokenIdx).filter((p) => !/^(Noun|Verb|i-Adj|na-Adj|Sentence|Question)/i.test(p));
+    const prefixJa = cleanConnector(prefixParts.join(''));
+
     const afterParts = parts.slice(tokenIdx + 1).filter((p) => !/^(Noun|Verb|i-Adj|na-Adj|Sentence|Clause|Phrase)/i.test(p));
     let connectorJa = cleanConnector(afterParts.join(''));
     let connectorKana = connectorJa;
 
-    if (!connectorJa) {
+    if (!connectorJa && !prefixJa) {
       connectorJa = defaultSuffix.suffixJa;
       connectorKana = defaultSuffix.suffixKana;
     } else if (defaultSuffix.suffixJa && connectorJa === defaultSuffix.suffixJa) {
       connectorKana = defaultSuffix.suffixKana;
     }
-
-    const prefixParts = parts.slice(0, tokenIdx).filter((p) => !/^(Noun|Verb|i-Adj|na-Adj|Sentence|Question)/i.test(p));
-    const prefixJa = cleanConnector(prefixParts.join(''));
 
     // Verb forms
     if (/^Verb/i.test(token)) {

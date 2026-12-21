@@ -212,6 +212,19 @@ export interface CompatibleVocabMatch {
   expectedSegmentKana: string;
 }
 
+export interface SentenceEvaluationResult {
+  submittedSentence: string;
+  hasTargetSegment: boolean;
+  matchedSegment: string | null;
+  hasContextBefore: boolean;
+  hasFollowingClause: boolean;
+  hasProperEnding: boolean;
+  score: number;
+  status: 'excellent' | 'good' | 'needs_improvement';
+  feedbackVi: string[];
+  suggestionsVi: string[];
+}
+
 export interface GrammarExerciseCheckResult {
   isConjugationCorrect: boolean;
   isGrammarCorrect: boolean;
@@ -228,6 +241,7 @@ export interface GrammarExerciseCheckResult {
     roleVi: string;
   }>;
   feedbackVi: string[];
+  sentenceEvaluation?: SentenceEvaluationResult | null;
 }
 
 export interface Point2D {

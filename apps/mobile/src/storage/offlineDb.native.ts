@@ -37,6 +37,11 @@ async function getDb(): Promise<SQLite.SQLiteDatabase> {
           payload_json TEXT NOT NULL,
           client_timestamp TEXT NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS api_cache (
+          cache_key TEXT PRIMARY KEY,
+          response_json TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        );
       `);
       return db;
     })();
@@ -138,6 +143,37 @@ export const offlineDb: OfflineStorageAdapter = {
     const db = await getDb();
     const rows = await db.getAllAsync<{ bundle_json: string }>('SELECT bundle_json FROM offline_bundles');
     return rows.flatMap((r) => (JSON.parse(r.bundle_json) as OfflineBundleData).grammar || []);
+  },
+
+  async getAllOfflineBundles(): Promise<OfflineBundleData[]> {
+    const db = await getDb();
+    const rows = await db.getAllAsync<{ bundle_json: string }>('SELECT bundle_json FROM offline_bundles');
+    return rows.map((r) => JSON.parse(r.bundle_json) as OfflineBundleData);
+  },
+
+  async getCachedResponse<T = unknown>(cacheKey: string): Promise<T | null> {
+    try {
+      const db = await getDb();
+      const row = await db.getFirstAsync<{ response_json: string }>(
+        'SELECT response_json FROM api_cache WHERE cache_key = ?',
+        [cacheKey]
+      );
+      return row ? (JSON.parse(row.response_json) as T) : null;
+    } catch {
+      return null;
+    }
+  },
+
+  async setCachedResponse(cacheKey: string, data: unknown): Promise<void> {
+    try {
+      const db = await getDb();
+      await db.runAsync(
+        'INSERT OR REPLACE INTO api_cache (cache_key, response_json, updated_at) VALUES (?, ?, ?)',
+        [cacheKey, JSON.stringify(data), new Date().toISOString()]
+      );
+    } catch {
+      // ignore storage errors
+    }
   },
 
   async enqueueSyncMutation(mutation: PendingSyncMutation) {

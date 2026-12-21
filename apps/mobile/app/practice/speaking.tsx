@@ -15,6 +15,7 @@ import {
   startJapaneseSpeechRecognition,
   type SpeechRecognitionHandle,
 } from '../../src/services/speech';
+import { sakuraAlert } from '../../src/store/useAlertStore';
 import { useSakuraTheme } from '../../src/theme/sakuraTheme';
 
 interface SpeakingSentence {
@@ -54,7 +55,10 @@ export default function SpeakingPracticeScreen() {
     setIsListening(true);
     handleRef.current = startJapaneseSpeechRecognition({
       onResult: (transcript) => setSpokenText(transcript),
-      onError: (msg) => setRecogNote(msg),
+      onError: (msg) => {
+        setRecogNote(msg);
+        sakuraAlert.warning('Thông báo Micro nhận diện giọng nói', msg);
+      },
       onEnd: () => setIsListening(false),
     });
   };
@@ -76,6 +80,15 @@ export default function SpeakingPracticeScreen() {
         }
       );
       setScoreRes(res);
+      sakuraAlert.show({
+        tone: res.passed ? 'success' : 'warning',
+        badge: `${res.score}/100 điểm${res.xpEarned > 0 ? ` · +${res.xpEarned} XP` : ''}`,
+        title: res.passed ? 'Phát âm rất tự nhiên!' : 'Cần luyện phát âm thêm một chút',
+        message: res.feedbackVi,
+        primaryLabel: 'Tiếp tục luyện',
+      });
+    } catch (e) {
+      sakuraAlert.error('Không thể chấm điểm phát âm', (e as Error).message);
     } finally {
       setScoring(false);
     }

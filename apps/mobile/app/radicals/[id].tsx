@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import React from 'react';
 import { Text, View } from 'react-native';
+import { EntityCommentsSection } from '../../src/components/EntityCommentsSection';
 import { JlptBadge } from '../../src/components/PosBadge';
 import { SakuraCard, SakuraScreen, SakuraStateView, SectionHeader } from '../../src/components/SakuraPrimitives';
 import { apiRequest } from '../../src/services/api';
@@ -66,6 +67,13 @@ export default function RadicalDetailScreen() {
                 </SakuraCard>
               ))}
             </View>
+
+            {/* Interactive Community Comments & Radical Mnemonics */}
+            <EntityCommentsSection
+              targetType="radical"
+              targetId={r.id}
+              targetLabel={`Bộ #${r.radicalNumber} ${r.characterJa} (${r.nameVi}) — ${r.meaningVi}`}
+            />
           </>
         )}
       </SakuraStateView>

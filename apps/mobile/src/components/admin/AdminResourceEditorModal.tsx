@@ -668,7 +668,12 @@ export function AdminResourceEditorModal({
             </View>
           )}
 
-          <ScrollView style={styles.sheetBody} contentContainerStyle={{ paddingBottom: 24 }}>
+          <ScrollView
+            style={styles.sheetBody}
+            contentContainerStyle={{ paddingBottom: 24 }}
+            keyboardShouldPersistTaps="handled"
+            automaticallyAdjustKeyboardInsets
+          >
             {resource.fields.map((f) => {
               if (mode === 'create' && f.readOnly && !f.createOnly) return null;
               const disabled = isViewOnly || Boolean(f.readOnly) || (mode === 'edit' && Boolean(f.createOnly));

@@ -100,6 +100,14 @@ export default function SmartReviewScreen() {
         Tự động ưu tiên các mục bạn hay trả lời sai và sắp lịch lặp lại ngắt quãng khoa học.
       </Text>
 
+      <SakuraButton
+        title="Mở Trung tâm Học tập Thông minh (Lỗi cá nhân · FSRS · AI Advisor)"
+        icon="analytics"
+        variant="secondary"
+        onPress={() => router.push('/learning-center')}
+        style={{ marginBottom: 12 }}
+      />
+
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginBottom: 10 }}>
         {[
           { k: 'ALL', l: 'Tất cả' },

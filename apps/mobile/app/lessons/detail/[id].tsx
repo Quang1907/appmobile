@@ -3,7 +3,9 @@ import { useQuery } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { EntityCommentsSection } from '../../../src/components/EntityCommentsSection';
 import { JlptBadge, PosBadge } from '../../../src/components/PosBadge';
+import { ReadingPassageCard, type BilingualReadingPassage } from '../../../src/components/ReadingPassageCard';
 import {
   SakuraButton,
   SakuraCard,
@@ -42,6 +44,7 @@ interface LessonDetailResponse {
     grammarCount: number;
     kanjiCount: number;
     sentenceCount: number;
+    readingCount?: number;
   };
   vocabulary: Array<{
     id: number;
@@ -101,9 +104,10 @@ interface LessonDetailResponse {
     grammarId: number | null;
     grammarTitleJa: string | null;
   }>;
+  readings?: BilingualReadingPassage[];
 }
 
-type LessonTab = 'grammar' | 'vocabulary' | 'kanji' | 'sentences';
+type LessonTab = 'grammar' | 'vocabulary' | 'kanji' | 'sentences' | 'readings';
 type PosCategoryFilter = 'ALL' | 'verb' | 'noun' | 'adjective' | 'other';
 const VOCAB_PAGE_SIZE = 25;
 const SENTENCE_PAGE_SIZE = 20;
@@ -384,11 +388,12 @@ export default function LessonDetailScreen() {
               </SakuraCard>
             )}
 
-            {/* 4 Clean Section Tabs */}
+            {/* 5 Clean Section Tabs */}
             <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 12, marginBottom: 10 }}>
               {(
                 [
                   { k: 'grammar', l: `🧩 Ngữ pháp (${data.grammar.length})` },
+                  { k: 'readings', l: `📖 Đọc hiểu (${data.readings?.length ?? 0})` },
                   { k: 'vocabulary', l: `🔤 Từ vựng (${data.vocabulary.length})` },
                   { k: 'kanji', l: `漢 Kanji (${data.kanji.length})` },
                   { k: 'sentences', l: `💬 Câu ví dụ (${data.sentences.length})` },
@@ -877,6 +882,36 @@ export default function LessonDetailScreen() {
                 )}
               </View>
             )}
+
+            {/* ==================== TAB 5: READING PASSAGES IN LESSON ==================== */}
+            {activeTab === 'readings' && (
+              <View>
+                <VisibilityToggleBar />
+                <Text style={{ fontSize: 12, color: theme.textMuted, marginBottom: 10 }}>
+                  💡 Câu hỏi & đáp án hiển thị chính bằng tiếng Nhật. Bật/tắt Hiragana hoặc Tiếng Việt ngay ở thanh trên hoặc trong Cài đặt.
+                </Text>
+                {(data.readings?.length ?? 0) === 0 ? (
+                  <SakuraCard>
+                    <Text style={{ color: theme.textMuted }}>Bài học này chưa có bài đọc hiểu riêng.</Text>
+                  </SakuraCard>
+                ) : (
+                  (data.readings ?? []).map((rp, rIdx) => (
+                    <ReadingPassageCard
+                      key={rp.id}
+                      passage={{ ...rp, jlptCode: data.lesson.jlptCode }}
+                      indexLabel={`Bài đọc ${rIdx + 1}/${data.readings?.length ?? 0}`}
+                    />
+                  ))
+                )}
+              </View>
+            )}
+
+            {/* Interactive Lesson Discussion & Notes */}
+            <EntityCommentsSection
+              targetType="lesson"
+              targetId={data.lesson.id}
+              targetLabel={`${data.lesson.code} — ${data.lesson.titleVi}`}
+            />
 
             {/* Prev / Next Lesson Footer Navigation */}
             <View style={styles.lessonNavRow}>

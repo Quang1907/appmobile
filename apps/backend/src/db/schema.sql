@@ -802,7 +802,11 @@ CREATE TABLE IF NOT EXISTS reading_passage_questions (
   id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   passage_id INT UNSIGNED NOT NULL,
   question_order TINYINT UNSIGNED NOT NULL DEFAULT 1,
+  question_ja VARCHAR(500) NULL,
+  question_kana VARCHAR(500) NULL,
   question_vi VARCHAR(500) NOT NULL,
+  options_ja_json JSON NULL,
+  options_kana_json JSON NULL,
   options_json JSON NOT NULL,
   correct_index TINYINT UNSIGNED NOT NULL DEFAULT 0,
   explanation_vi TEXT NOT NULL,
@@ -845,6 +849,367 @@ CREATE TABLE IF NOT EXISTS system_configs (
   is_public TINYINT(1) NOT NULL DEFAULT 0,
   updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   KEY idx_sysconfig_cat (category)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ----------------------------------------------------------------------------
+-- 14. JAPANESE LANGUAGE REASONING ENGINE (SEMANTIC, FRAMES, IDIOMS & HISTORY)
+-- ----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS semantic_categories (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  code VARCHAR(48) NOT NULL UNIQUE,
+  domain ENUM('noun', 'verb', 'subtype') NOT NULL,
+  parent_code VARCHAR(48) NULL,
+  name_vi VARCHAR(150) NOT NULL,
+  name_en VARCHAR(150) NOT NULL,
+  description_vi TEXT NULL,
+  is_animate TINYINT(1) NOT NULL DEFAULT 0,
+  can_self_move TINYINT(1) NOT NULL DEFAULT 0,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS verb_frames (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  lemma_ja VARCHAR(64) NOT NULL,
+  reading_kana VARCHAR(64) NOT NULL,
+  verb_group_code VARCHAR(24) NULL,
+  semantic_category VARCHAR(48) NOT NULL,
+  meaning_vi VARCHAR(255) NOT NULL,
+  subject_categories_json JSON NOT NULL,
+  subject_subtypes_json JSON NULL,
+  object_categories_json JSON NULL,
+  required_particles_json JSON NOT NULL,
+  usage_conditions_vi TEXT NULL,
+  literal_sense_vi VARCHAR(300) NOT NULL,
+  figurative_senses_json JSON NULL,
+  special_notes_vi TEXT NULL,
+  example_ja VARCHAR(300) NULL,
+  example_vi VARCHAR(300) NULL,
+  UNIQUE KEY uq_verb_frame_lemma (lemma_ja, reading_kana),
+  KEY idx_vf_cat (semantic_category)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS particle_rules (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  particle_ja VARCHAR(16) NOT NULL UNIQUE,
+  role_vi VARCHAR(160) NOT NULL,
+  allowed_noun_categories_json JSON NULL,
+  description_vi TEXT NOT NULL,
+  common_mistake_vi TEXT NULL,
+  example_ja VARCHAR(300) NULL,
+  example_vi VARCHAR(300) NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS idioms_expressions (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  expression_ja VARCHAR(120) NOT NULL UNIQUE,
+  reading_kana VARCHAR(160) NOT NULL,
+  pattern_regex VARCHAR(240) NULL,
+  category VARCHAR(48) NOT NULL DEFAULT 'figurative',
+  literal_meaning_vi VARCHAR(255) NULL,
+  figurative_meaning_vi VARCHAR(300) NOT NULL,
+  nuance_vi TEXT NULL,
+  example_ja VARCHAR(300) NOT NULL,
+  example_vi VARCHAR(300) NOT NULL,
+  jlpt_code VARCHAR(8) NOT NULL DEFAULT 'N4',
+  KEY idx_idiom_cat (category)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS semantic_error_patterns (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  error_code VARCHAR(64) NOT NULL UNIQUE,
+  error_type ENUM('GRAMMAR_ERROR', 'SEMANTIC_ERROR', 'UNNATURAL', 'CONTEXT_DEPENDENT') NOT NULL,
+  match_regex VARCHAR(240) NOT NULL,
+  title_vi VARCHAR(200) NOT NULL,
+  explanation_vi TEXT NOT NULL,
+  suggested_correction_ja VARCHAR(300) NULL,
+  contrast_note_vi TEXT NULL,
+  jlpt_code VARCHAR(8) NOT NULL DEFAULT 'N5',
+  severity TINYINT UNSIGNED NOT NULL DEFAULT 2
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS reasoning_analyses (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  user_id INT UNSIGNED NULL,
+  input_sentence VARCHAR(600) NOT NULL,
+  previous_sentence VARCHAR(600) NULL,
+  next_sentence VARCHAR(600) NULL,
+  situation_hint VARCHAR(300) NULL,
+  verdict ENUM('CORRECT', 'GRAMMAR_ERROR', 'SEMANTIC_ERROR', 'UNNATURAL', 'CONTEXT_DEPENDENT', 'AMBIGUOUS', 'INSUFFICIENT_CONTEXT') NOT NULL,
+  grammar_score TINYINT UNSIGNED NOT NULL DEFAULT 100,
+  semantic_score TINYINT UNSIGNED NOT NULL DEFAULT 100,
+  naturalness_score TINYINT UNSIGNED NOT NULL DEFAULT 100,
+  confidence_score TINYINT UNSIGNED NOT NULL DEFAULT 80,
+  detected_error_codes_json JSON NULL,
+  analysis_json JSON NOT NULL,
+  provider VARCHAR(48) NOT NULL DEFAULT 'sakura_reasoning_engine',
+  processing_time_ms INT UNSIGNED NOT NULL DEFAULT 0,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  KEY idx_ra_user_time (user_id, created_at),
+  KEY idx_ra_verdict (verdict),
+  CONSTRAINT fk_ra_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ----------------------------------------------------------------------------
+-- 15. COMMUNITY COMMENTS, LIKES & USER FEEDBACK (BÌNH LUẬN TƯƠNG TÁC & GÓP Ý)
+-- ----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS content_comments (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  target_type ENUM('vocabulary','kanji','grammar','lesson','radical') NOT NULL,
+  target_id INT UNSIGNED NOT NULL,
+  parent_id INT UNSIGNED NULL,
+  user_id INT UNSIGNED NOT NULL,
+  tag ENUM('discussion','mnemonic','question','example') NOT NULL DEFAULT 'discussion',
+  content TEXT NOT NULL,
+  likes_count INT UNSIGNED NOT NULL DEFAULT 0,
+  is_pinned TINYINT(1) NOT NULL DEFAULT 0,
+  is_hidden TINYINT(1) NOT NULL DEFAULT 0,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  KEY idx_comments_target (target_type, target_id, is_hidden, is_pinned, created_at),
+  KEY idx_comments_parent (parent_id),
+  KEY idx_comments_user (user_id),
+  CONSTRAINT fk_comments_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+  CONSTRAINT fk_comments_parent FOREIGN KEY (parent_id) REFERENCES content_comments(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS content_comment_likes (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  comment_id INT UNSIGNED NOT NULL,
+  user_id INT UNSIGNED NOT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_comment_like (comment_id, user_id),
+  KEY idx_comment_likes_user (user_id),
+  CONSTRAINT fk_comment_likes_comment FOREIGN KEY (comment_id) REFERENCES content_comments(id) ON DELETE CASCADE,
+  CONSTRAINT fk_comment_likes_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS user_feedback (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  user_id INT UNSIGNED NULL,
+  contact_name VARCHAR(120) NULL,
+  contact_email VARCHAR(255) NULL,
+  category ENUM('content_error','feature_request','missing_data','bug_report','other') NOT NULL DEFAULT 'other',
+  target_type ENUM('vocabulary','kanji','grammar','lesson','radical','general') NOT NULL DEFAULT 'general',
+  target_id INT UNSIGNED NULL,
+  target_label VARCHAR(200) NULL,
+  rating TINYINT UNSIGNED NULL,
+  title VARCHAR(200) NOT NULL,
+  content TEXT NOT NULL,
+  status ENUM('pending','in_review','resolved','closed') NOT NULL DEFAULT 'pending',
+  admin_reply TEXT NULL,
+  replied_at DATETIME NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  KEY idx_feedback_status (status, created_at),
+  KEY idx_feedback_user (user_id, created_at),
+  KEY idx_feedback_target (target_type, target_id),
+  CONSTRAINT fk_feedback_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ----------------------------------------------------------------------------
+-- 16. SAKURA SMART LEARNING CENTER (TRACKING, FSRS MEMORY, ERRORS & REMINDERS)
+-- ----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS error_categories (
+  id TINYINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  code VARCHAR(32) NOT NULL UNIQUE,
+  name_vi VARCHAR(120) NOT NULL,
+  description_vi VARCHAR(400) NULL,
+  icon_name VARCHAR(48) NOT NULL DEFAULT 'alert-circle',
+  color_hex VARCHAR(16) NOT NULL DEFAULT '#E85D88',
+  sort_order TINYINT UNSIGNED NOT NULL DEFAULT 1
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS error_patterns (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  code VARCHAR(64) NOT NULL UNIQUE,
+  category_code VARCHAR(32) NOT NULL,
+  title_vi VARCHAR(200) NOT NULL,
+  root_cause_vi TEXT NOT NULL,
+  recommended_lesson_vi VARCHAR(400) NOT NULL,
+  related_patterns_json JSON NULL,
+  severity ENUM('low', 'medium', 'high') NOT NULL DEFAULT 'medium',
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  KEY idx_ep_cat (category_code),
+  CONSTRAINT fk_ep_category FOREIGN KEY (category_code) REFERENCES error_categories(code) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS learning_events (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  user_id INT UNSIGNED NOT NULL,
+  client_event_id VARCHAR(128) NULL,
+  module_type VARCHAR(32) NOT NULL,
+  skill_domain ENUM('kanji', 'vocabulary', 'grammar', 'conjugation', 'sentence', 'listening', 'speaking', 'reading', 'writing') NOT NULL,
+  competency VARCHAR(48) NOT NULL DEFAULT 'vocab_recognition',
+  knowledge_id INT UNSIGNED NULL,
+  lesson_id INT UNSIGNED NULL,
+  topic_id INT UNSIGNED NULL,
+  jlpt_code VARCHAR(8) NULL,
+  activity_type VARCHAR(64) NOT NULL,
+  event_kind ENUM('view', 'practice', 'review', 'test') NOT NULL DEFAULT 'practice',
+  started_at DATETIME NOT NULL,
+  completed_at DATETIME NOT NULL,
+  duration_ms INT UNSIGNED NOT NULL DEFAULT 0,
+  user_answer TEXT NULL,
+  expected_answer TEXT NULL,
+  is_correct TINYINT(1) NOT NULL DEFAULT 1,
+  attempts_count SMALLINT UNSIGNED NOT NULL DEFAULT 1,
+  correct_count SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+  wrong_count SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+  difficulty_level TINYINT UNSIGNED NOT NULL DEFAULT 2,
+  confidence_level TINYINT UNSIGNED NULL,
+  hints_used TINYINT UNSIGNED NOT NULL DEFAULT 0,
+  ai_feedback_vi TEXT NULL,
+  content_source VARCHAR(64) NOT NULL DEFAULT 'official_curriculum',
+  metadata_json JSON NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_levent_client (user_id, client_event_id),
+  KEY idx_levent_user_time (user_id, completed_at),
+  KEY idx_levent_user_module (user_id, module_type, completed_at),
+  KEY idx_levent_user_knowledge (user_id, skill_domain, knowledge_id),
+  CONSTRAINT fk_levent_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+  CONSTRAINT fk_levent_lesson FOREIGN KEY (lesson_id) REFERENCES lessons(id) ON DELETE SET NULL,
+  CONSTRAINT fk_levent_topic FOREIGN KEY (topic_id) REFERENCES topics(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS user_knowledge_states (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  user_id INT UNSIGNED NOT NULL,
+  skill_domain ENUM('kanji', 'vocabulary', 'grammar', 'conjugation', 'sentence', 'listening', 'speaking', 'reading', 'writing') NOT NULL,
+  knowledge_id INT UNSIGNED NOT NULL,
+  competency VARCHAR(48) NOT NULL,
+  jlpt_code VARCHAR(8) NULL,
+  lesson_id INT UNSIGNED NULL,
+  learning_state ENUM('NEW', 'LEARNING', 'WEAK', 'REVIEW_DUE', 'STABLE', 'MASTERED') NOT NULL DEFAULT 'NEW',
+  difficulty DECIMAL(5,2) NOT NULL DEFAULT 5.00,
+  stability DECIMAL(7,2) NOT NULL DEFAULT 0.40,
+  retrievability DECIMAL(5,3) NOT NULL DEFAULT 1.000,
+  review_count INT UNSIGNED NOT NULL DEFAULT 0,
+  correct_count INT UNSIGNED NOT NULL DEFAULT 0,
+  wrong_count INT UNSIGNED NOT NULL DEFAULT 0,
+  lapse_count INT UNSIGNED NOT NULL DEFAULT 0,
+  streak INT UNSIGNED NOT NULL DEFAULT 0,
+  hint_used_count INT UNSIGNED NOT NULL DEFAULT 0,
+  avg_response_ms INT UNSIGNED NOT NULL DEFAULT 0,
+  contexts_mastered TINYINT UNSIGNED NOT NULL DEFAULT 0,
+  priority_score DECIMAL(8,2) NOT NULL DEFAULT 50.00,
+  last_reviewed_at DATETIME NULL,
+  next_review_at DATETIME NOT NULL,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_uks_item (user_id, skill_domain, knowledge_id, competency),
+  KEY idx_uks_due (user_id, next_review_at, learning_state),
+  KEY idx_uks_state (user_id, learning_state, priority_score),
+  CONSTRAINT fk_uks_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+  CONSTRAINT fk_uks_lesson FOREIGN KEY (lesson_id) REFERENCES lessons(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS error_clusters (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  user_id INT UNSIGNED NOT NULL,
+  category_code VARCHAR(32) NOT NULL,
+  root_cause_code VARCHAR(64) NOT NULL,
+  title_vi VARCHAR(220) NOT NULL,
+  root_cause_vi TEXT NOT NULL,
+  recommended_lesson_vi VARCHAR(400) NOT NULL,
+  occurrence_count INT UNSIGNED NOT NULL DEFAULT 1,
+  resolved_count INT UNSIGNED NOT NULL DEFAULT 0,
+  related_knowledge_json JSON NULL,
+  sample_sentences_json JSON NULL,
+  priority_score DECIMAL(7,2) NOT NULL DEFAULT 80.00,
+  improvement_rate DECIMAL(5,2) NOT NULL DEFAULT 0.00,
+  status ENUM('active', 'improving', 'resolved') NOT NULL DEFAULT 'active',
+  first_occurred_at DATETIME NOT NULL,
+  last_occurred_at DATETIME NOT NULL,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_ecluster_user_cause (user_id, root_cause_code),
+  KEY idx_ecluster_user_priority (user_id, status, priority_score),
+  CONSTRAINT fk_ecluster_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+  CONSTRAINT fk_ecluster_cat FOREIGN KEY (category_code) REFERENCES error_categories(code) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS user_errors (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  user_id INT UNSIGNED NOT NULL,
+  cluster_id BIGINT UNSIGNED NOT NULL,
+  learning_event_id BIGINT UNSIGNED NULL,
+  category_code VARCHAR(32) NOT NULL,
+  root_cause_code VARCHAR(64) NOT NULL,
+  error_subtype VARCHAR(64) NOT NULL,
+  skill_domain ENUM('kanji', 'vocabulary', 'grammar', 'conjugation', 'sentence', 'listening', 'speaking', 'reading', 'writing') NOT NULL,
+  knowledge_id INT UNSIGNED NULL,
+  jlpt_code VARCHAR(8) NULL,
+  prompt_ja VARCHAR(400) NULL,
+  user_answer VARCHAR(500) NULL,
+  expected_answer VARCHAR(500) NULL,
+  position_info VARCHAR(200) NULL,
+  explanation_vi TEXT NOT NULL,
+  severity ENUM('low', 'medium', 'high') NOT NULL DEFAULT 'medium',
+  confidence DECIMAL(4,2) NOT NULL DEFAULT 0.85,
+  is_undetermined TINYINT(1) NOT NULL DEFAULT 0,
+  dedup_hash CHAR(64) NOT NULL,
+  repeat_count INT UNSIGNED NOT NULL DEFAULT 1,
+  is_resolved TINYINT(1) NOT NULL DEFAULT 0,
+  last_seen_at DATETIME NOT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_uerr_dedup (user_id, dedup_hash),
+  KEY idx_uerr_cluster (cluster_id, last_seen_at),
+  KEY idx_uerr_user_unresolved (user_id, is_resolved, last_seen_at),
+  CONSTRAINT fk_uerr_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+  CONSTRAINT fk_uerr_cluster FOREIGN KEY (cluster_id) REFERENCES error_clusters(id) ON DELETE CASCADE,
+  CONSTRAINT fk_uerr_event FOREIGN KEY (learning_event_id) REFERENCES learning_events(id) ON DELETE SET NULL,
+  CONSTRAINT fk_uerr_cat FOREIGN KEY (category_code) REFERENCES error_categories(code) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS review_history (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  user_id INT UNSIGNED NOT NULL,
+  knowledge_state_id BIGINT UNSIGNED NULL,
+  skill_domain ENUM('kanji', 'vocabulary', 'grammar', 'conjugation', 'sentence', 'listening', 'speaking', 'reading', 'writing') NOT NULL,
+  knowledge_id INT UNSIGNED NOT NULL,
+  competency VARCHAR(48) NOT NULL,
+  review_mode VARCHAR(32) NOT NULL DEFAULT 'recall',
+  quality TINYINT UNSIGNED NOT NULL,
+  is_correct TINYINT(1) NOT NULL,
+  hints_used TINYINT UNSIGNED NOT NULL DEFAULT 0,
+  response_time_ms INT UNSIGNED NOT NULL DEFAULT 0,
+  prev_state VARCHAR(20) NOT NULL,
+  next_state VARCHAR(20) NOT NULL,
+  prev_stability DECIMAL(7,2) NOT NULL DEFAULT 0.40,
+  next_stability DECIMAL(7,2) NOT NULL DEFAULT 0.40,
+  interval_days INT UNSIGNED NOT NULL DEFAULT 0,
+  reviewed_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  KEY idx_rhist_user_time (user_id, reviewed_at),
+  CONSTRAINT fk_rhist_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+  CONSTRAINT fk_rhist_uks FOREIGN KEY (knowledge_state_id) REFERENCES user_knowledge_states(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS learning_goals (
+  user_id INT UNSIGNED PRIMARY KEY,
+  daily_minutes_target SMALLINT UNSIGNED NOT NULL DEFAULT 20,
+  daily_review_target SMALLINT UNSIGNED NOT NULL DEFAULT 15,
+  daily_new_items_target SMALLINT UNSIGNED NOT NULL DEFAULT 10,
+  weekly_days_target TINYINT UNSIGNED NOT NULL DEFAULT 5,
+  target_jlpt VARCHAR(4) NOT NULL DEFAULT 'N5',
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  CONSTRAINT fk_lgoals_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS notification_preferences (
+  user_id INT UNSIGNED PRIMARY KEY,
+  daily_reminder_enabled TINYINT(1) NOT NULL DEFAULT 1,
+  due_review_enabled TINYINT(1) NOT NULL DEFAULT 1,
+  overdue_alert_enabled TINYINT(1) NOT NULL DEFAULT 1,
+  weak_cluster_enabled TINYINT(1) NOT NULL DEFAULT 1,
+  goal_reminder_enabled TINYINT(1) NOT NULL DEFAULT 1,
+  weekly_report_enabled TINYINT(1) NOT NULL DEFAULT 1,
+  reminder_time VARCHAR(8) NOT NULL DEFAULT '20:00',
+  reminder_days_json JSON NOT NULL,
+  frequency ENUM('daily', 'weekdays', 'smart_adaptive') NOT NULL DEFAULT 'smart_adaptive',
+  quiet_start VARCHAR(8) NOT NULL DEFAULT '22:30',
+  quiet_end VARCHAR(8) NOT NULL DEFAULT '07:00',
+  timezone VARCHAR(64) NOT NULL DEFAULT 'Asia/Ho_Chi_Minh',
+  last_notified_at DATETIME NULL,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  CONSTRAINT fk_npref_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 SET FOREIGN_KEY_CHECKS = 1;

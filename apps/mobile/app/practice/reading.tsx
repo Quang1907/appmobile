@@ -1,135 +1,217 @@
+import { Ionicons } from '@expo/vector-icons';
 import { useQuery } from '@tanstack/react-query';
-import React, { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { JlptBadge } from '../../src/components/PosBadge';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import React, { useEffect, useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ReadingPassageCard, type BilingualReadingPassage } from '../../src/components/ReadingPassageCard';
 import {
-  SakuraCard,
+  SakuraButton,
   SakuraChip,
   SakuraScreen,
   SakuraStateView,
-  SpeakButton,
 } from '../../src/components/SakuraPrimitives';
+import { VisibilityToggleBar } from '../../src/components/VisibilityToggleBar';
 import { apiRequest } from '../../src/services/api';
-import { useAppStore } from '../../src/store/useAppStore';
 import { useSakuraTheme } from '../../src/theme/sakuraTheme';
 
-interface ReadingPassage {
+interface LessonOption {
   id: number;
+  code: string;
   jlptCode: string;
-  titleJa: string;
-  titleVi: string;
-  textJa: string;
-  readingKana: string;
-  translationVi: string;
-  questions: Array<{
-    questionVi: string;
-    options: string[];
-    correctIndex: number;
-    explanationVi: string;
-  }>;
+  lessonNumber: number;
+  readingCount?: number;
 }
 
-export default function ReadingPracticeScreen() {
-  const theme = useSakuraTheme();
-  const accessToken = useAppStore((s) => s.accessToken);
-  const [jlpt, setJlpt] = useState('ALL');
-  const [showKana, setShowKana] = useState(true);
-  const [showVi, setShowVi] = useState(false);
-  const [answers, setAnswers] = useState<Record<string, number>>({});
+const PAGE_SIZE = 6;
 
-  const { data, isLoading, error, refetch } = useQuery({
-    queryKey: ['reading-passages', jlpt],
+export default function ReadingPracticeScreen() {
+  const params = useLocalSearchParams<{ jlpt?: string; lessonId?: string }>();
+  const router = useRouter();
+  const theme = useSakuraTheme();
+
+  const [jlpt, setJlpt] = useState(params.jlpt || 'ALL');
+  const [lessonId, setLessonId] = useState<number | null>(
+    params.lessonId && /^\d+$/.test(params.lessonId) ? Number(params.lessonId) : null
+  );
+  const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
+
+  useEffect(() => {
+    setPage(1);
+  }, [jlpt, lessonId, search]);
+
+  const lessonsQuery = useQuery({
+    queryKey: ['reading-filter-lessons', jlpt],
     queryFn: () =>
-      apiRequest<{ passages: ReadingPassage[] }>(
-        `/sentences/reading-passages${jlpt !== 'ALL' ? `?jlpt=${jlpt}` : ''}`
-      ),
+      apiRequest<{ lessons: LessonOption[] }>(`/jlpt/lessons${jlpt !== 'ALL' ? `?jlpt=${jlpt}` : ''}`),
   });
 
-  const handleChoose = (passageId: number, qIdx: number, optIdx: number, isCorrect: boolean) => {
-    setAnswers((prev) => ({ ...prev, [`${passageId}-${qIdx}`]: optIdx }));
-    if (accessToken) {
-      apiRequest('/progress/record', {
-        method: 'POST',
-        body: { skillDomain: 'reading', itemId: passageId, isCorrect, activityType: 'reading_quiz' },
-      }).catch(() => {});
-    }
-  };
+  const { data, isLoading, error, refetch } = useQuery({
+    queryKey: ['reading-passages', jlpt, lessonId, search],
+    queryFn: () => {
+      const qs = new URLSearchParams();
+      if (jlpt !== 'ALL') qs.set('jlpt', jlpt);
+      if (lessonId) qs.set('lessonId', String(lessonId));
+      if (search.trim()) qs.set('search', search.trim());
+      return apiRequest<{ total: number; passages: BilingualReadingPassage[] }>(
+        `/sentences/reading-passages?${qs.toString()}`
+      );
+    },
+  });
+
+  const lessonsWithReadings = (lessonsQuery.data?.lessons ?? []).filter((l) => (l.readingCount ?? 0) > 0);
+  const passages = data?.passages ?? [];
+  const totalPages = Math.max(1, Math.ceil(passages.length / PAGE_SIZE));
+  const pagedPassages = passages.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
   return (
     <SakuraScreen>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginBottom: 8 }}>
-        {['ALL', 'N5', 'N4', 'N3', 'N2'].map((lvl) => (
-          <SakuraChip key={lvl} label={lvl === 'ALL' ? 'Tất cả' : lvl} active={jlpt === lvl} onPress={() => setJlpt(lvl)} />
-        ))}
-        <SakuraChip label={showKana ? '👁 Hiragana' : '🙈 Ẩn Kana'} active={showKana} color={theme.secondary} onPress={() => setShowKana((v) => !v)} />
-        <SakuraChip label={showVi ? '👁 Bản dịch Việt' : '🙈 Ẩn dịch'} active={showVi} color={theme.sky} onPress={() => setShowVi((v) => !v)} />
+      <View style={styles.headerRow}>
+        <View style={{ flex: 1 }}>
+          <Text style={[styles.title, { color: theme.text }]}>
+            📖 Luyện Đọc Hiểu JLPT ({data?.total ?? 0} bài đọc)
+          </Text>
+          <Text style={{ fontSize: 12, color: theme.textMuted, marginTop: 2 }}>
+            Câu hỏi & đáp án hiển thị chính bằng tiếng Nhật · Bật/tắt Hiragana & Tiếng Việt ngay bên dưới hoặc trong Cài đặt
+          </Text>
+        </View>
+        <Pressable
+          onPress={() => router.push('/settings')}
+          style={[styles.settingsBtn, { backgroundColor: theme.card, borderColor: theme.border }]}
+        >
+          <Ionicons name="settings-outline" size={16} color={theme.primary} />
+        </Pressable>
       </View>
 
-      <SakuraStateView loading={isLoading} error={error ? (error as Error).message : null} empty={!isLoading && (data?.passages.length ?? 0) === 0} onRetry={() => refetch()}>
-        {(data?.passages ?? []).map((p) => (
-          <SakuraCard key={p.id} style={{ marginBottom: 14 }}>
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-              <JlptBadge level={p.jlptCode} />
-              <SpeakButton text={p.textJa} label="Nghe đoạn văn" size="sm" />
-            </View>
-            <Text style={{ fontSize: 19, fontWeight: '900', color: theme.text, marginTop: 8 }}>{p.titleJa}</Text>
-            <Text style={{ fontSize: 13.5, color: theme.primary, fontWeight: '700' }}>{p.titleVi}</Text>
+      {/* Search bar */}
+      <View style={[styles.searchBox, { backgroundColor: theme.card, borderColor: theme.border }]}>
+        <Ionicons name="search" size={16} color={theme.textMuted} />
+        <TextInput
+          value={search}
+          onChangeText={setSearch}
+          placeholder="Tìm bài đọc theo tiêu đề hoặc nội dung..."
+          placeholderTextColor={theme.textMuted}
+          style={{ flex: 1, fontSize: 13.5, color: theme.text, paddingVertical: 4 }}
+        />
+        {search.length > 0 && (
+          <Pressable onPress={() => setSearch('')} hitSlop={8}>
+            <Ionicons name="close-circle" size={16} color={theme.textMuted} />
+          </Pressable>
+        )}
+      </View>
 
-            <View style={[styles.textBox, { backgroundColor: theme.bgSoft }]}>
-              <Text style={{ fontSize: 16.5, lineHeight: 27, color: theme.text, fontWeight: '600' }}>{p.textJa}</Text>
-              {showKana && (
-                <Text style={{ fontSize: 13.5, lineHeight: 22, color: theme.secondary, marginTop: 10 }}>{p.readingKana}</Text>
-              )}
-              {showVi && (
-                <Text style={{ fontSize: 13.5, lineHeight: 21, color: theme.textSecondary, marginTop: 10 }}>
-                  🇻🇳 {p.translationVi}
-                </Text>
-              )}
-            </View>
+      {/* Global Settings-synced Visibility Bar (Hiragana / Nghĩa Việt / Kanji...) */}
+      <VisibilityToggleBar />
 
-            {p.questions.map((q, qIdx) => {
-              const key = `${p.id}-${qIdx}`;
-              const chosen = answers[key];
-              return (
-                <View key={key} style={{ marginTop: 14 }}>
-                  <Text style={{ fontSize: 14.5, fontWeight: '800', color: theme.text, marginBottom: 8 }}>
-                    Câu {qIdx + 1}: {q.questionVi}
-                  </Text>
-                  {q.options.map((opt, optIdx) => {
-                    const isPicked = chosen === optIdx;
-                    const isRight = optIdx === q.correctIndex;
-                    let bg = theme.cardElevated;
-                    let border = theme.border;
-                    if (chosen !== undefined) {
-                      if (isRight) { bg = theme.successSoft; border = theme.success; }
-                      else if (isPicked) { bg = theme.dangerSoft; border = theme.danger; }
-                    }
-                    return (
-                      <Pressable
-                        key={optIdx}
-                        onPress={() => handleChoose(p.id, qIdx, optIdx, isRight)}
-                        style={[styles.optBtn, { backgroundColor: bg, borderColor: border }]}
-                      >
-                        <Text style={{ fontSize: 13.5, fontWeight: '700', color: theme.text }}>{opt}</Text>
-                      </Pressable>
-                    );
-                  })}
-                  {chosen !== undefined && (
-                    <Text style={{ fontSize: 12.5, color: theme.textSecondary, marginTop: 6 }}>
-                      💡 {q.explanationVi}
-                    </Text>
-                  )}
-                </View>
-              );
-            })}
-          </SakuraCard>
+      {/* JLPT Level filter */}
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 6 }}>
+        {['ALL', 'N5', 'N4', 'N3', 'N2', 'N1'].map((lvl) => (
+          <SakuraChip
+            key={lvl}
+            label={lvl === 'ALL' ? 'Tất cả JLPT' : lvl}
+            active={jlpt === lvl}
+            onPress={() => {
+              setJlpt(lvl);
+              setLessonId(null);
+            }}
+          />
         ))}
+      </ScrollView>
+
+      {/* Per-Lesson filter */}
+      {lessonsWithReadings.length > 0 && (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 10 }}>
+          <SakuraChip
+            label="Mọi bài học"
+            color={theme.secondary}
+            active={lessonId === null}
+            onPress={() => setLessonId(null)}
+          />
+          {lessonsWithReadings.map((ls) => (
+            <SakuraChip
+              key={ls.id}
+              label={`${ls.jlptCode}·B${ls.lessonNumber} (${ls.readingCount})`}
+              color={theme.secondary}
+              active={lessonId === ls.id}
+              onPress={() => setLessonId(ls.id)}
+            />
+          ))}
+        </ScrollView>
+      )}
+
+      <SakuraStateView
+        loading={isLoading}
+        error={error ? (error as Error).message : null}
+        empty={!isLoading && passages.length === 0}
+        emptyTitle="Không có bài đọc hiểu phù hợp bộ lọc"
+        onRetry={() => refetch()}
+      >
+        {pagedPassages.map((p, idx) => (
+          <ReadingPassageCard
+            key={p.id}
+            passage={p}
+            indexLabel={`Bài đọc ${(page - 1) * PAGE_SIZE + idx + 1}/${passages.length}`}
+          />
+        ))}
+
+        {totalPages > 1 && (
+          <View style={styles.pagerRow}>
+            <SakuraButton
+              title="← Trang trước"
+              variant="outline"
+              disabled={page <= 1}
+              onPress={() => setPage((p) => Math.max(1, p - 1))}
+              style={{ paddingVertical: 7, paddingHorizontal: 12 }}
+            />
+            <Text style={{ fontSize: 12.5, fontWeight: '800', color: theme.textSecondary }}>
+              Trang {page}/{totalPages} ({passages.length} bài)
+            </Text>
+            <SakuraButton
+              title="Trang sau →"
+              variant="outline"
+              disabled={page >= totalPages}
+              onPress={() => setPage((p) => Math.min(totalPages, p + 1))}
+              style={{ paddingVertical: 7, paddingHorizontal: 12 }}
+            />
+          </View>
+        )}
       </SakuraStateView>
     </SakuraScreen>
   );
 }
 
 const styles = StyleSheet.create({
-  textBox: { padding: 14, borderRadius: 14, marginTop: 12 },
-  optBtn: { padding: 11, borderRadius: 12, borderWidth: 1.5, marginBottom: 6 },
+  headerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    marginBottom: 10,
+  },
+  title: { fontSize: 19, fontWeight: '900' },
+  settingsBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  searchBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingHorizontal: 11,
+    paddingVertical: 5,
+    marginBottom: 4,
+  },
+  pagerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 6,
+    marginBottom: 18,
+  },
 });

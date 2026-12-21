@@ -2,6 +2,7 @@ import {
   checkConjugationAnswer,
   conjugateAllForms,
   conjugateWord,
+  isLearnableExerciseWord,
   type ConjugationFormCode,
   type VerbGroupCode,
   type WordTypeCode,
@@ -26,7 +27,20 @@ conjugationRouter.get('/drill', async (req, res, next) => {
   try {
     const { jlpt, verbGroup, wordType, transitivity, topic, targetForm = 'ta', limit = '10' } = req.query;
     const form = FormEnum.parse(String(targetForm)) as ConjugationFormCode;
-    const conds: string[] = ['v.is_official = 1'];
+    const conds: string[] = [
+      'v.is_official = 1',
+      `v.hiragana NOT LIKE '~%' AND v.hiragana NOT LIKE '～%' AND v.hiragana NOT LIKE '〜%'
+       AND v.hiragana NOT LIKE '%~' AND v.hiragana NOT LIKE '%～' AND v.hiragana NOT LIKE '%〜'
+       AND v.hiragana NOT LIKE '-%' AND v.hiragana NOT LIKE '%-'
+       AND v.hiragana NOT LIKE '(%' AND v.hiragana NOT LIKE '（%'
+       AND v.hiragana NOT LIKE '%;%' AND v.hiragana NOT LIKE '%；%'
+       AND (v.kanji IS NULL OR (
+         v.kanji NOT LIKE '~%' AND v.kanji NOT LIKE '～%' AND v.kanji NOT LIKE '〜%'
+         AND v.kanji NOT LIKE '%~' AND v.kanji NOT LIKE '%～' AND v.kanji NOT LIKE '%〜'
+         AND v.kanji NOT LIKE '-%' AND v.kanji NOT LIKE '%-'
+         AND v.kanji NOT LIKE '(%' AND v.kanji NOT LIKE '（%'
+       ))`,
+    ];
     const params: unknown[] = [];
 
     const hasExplicitWordType = typeof wordType === 'string' && wordType !== 'ALL' && wordType.trim().length > 0;
@@ -81,6 +95,7 @@ conjugationRouter.get('/drill', async (req, res, next) => {
 
     const drills: Array<Record<string, unknown>> = [];
     for (const r of rows) {
+      if (!isLearnableExerciseWord({ kanji: r.kanji, hiragana: String(r.hiragana) })) continue;
       try {
         const expected = conjugateWord(
           {

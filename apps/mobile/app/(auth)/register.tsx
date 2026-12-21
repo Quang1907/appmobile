@@ -5,6 +5,7 @@ import { Platform, StyleSheet, Text, TextInput, View } from 'react-native';
 import { ChibiMascot } from '../../src/components/ChibiMascot';
 import { SakuraButton, SakuraCard, SakuraChip, SakuraScreen } from '../../src/components/SakuraPrimitives';
 import { apiRequest } from '../../src/services/api';
+import { sakuraAlert } from '../../src/store/useAlertStore';
 import { useAppStore, type AppSettings, type UserProfile } from '../../src/store/useAppStore';
 import { useSakuraTheme } from '../../src/theme/sakuraTheme';
 
@@ -43,9 +44,19 @@ export default function RegisterScreen() {
         },
       });
       setSession(res);
-      router.replace('/(tabs)');
+      sakuraAlert.success(
+        'Tạo tài khoản thành công!',
+        `Chào mừng ${res.user.displayName} đến với Sakura Japanese! Tiến độ học ${targetJlpt} của bạn sẽ được tự động lưu và đồng bộ.`,
+        {
+          badge: `Mục tiêu ${targetJlpt}`,
+          primaryLabel: 'Bắt đầu học ngay',
+          onConfirm: () => router.replace('/(tabs)'),
+        }
+      );
     } catch (e) {
-      setError((e as Error).message);
+      const msg = (e as Error).message;
+      setError(msg);
+      sakuraAlert.error('Đăng ký chưa thành công', msg);
     } finally {
       setLoading(false);
     }

@@ -1,7 +1,9 @@
 import { Ionicons } from '@expo/vector-icons';
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Dimensions,
+  Keyboard,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -12,7 +14,7 @@ import {
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { speakJapanese } from '../services/speech';
 import { useAppStore } from '../store/useAppStore';
 import { useSakuraTheme } from '../theme/sakuraTheme';
@@ -21,6 +23,7 @@ export function SakuraScreen({
   children,
   scroll = true,
   scrollEnabled = true,
+  avoidKeyboard,
   contentStyle,
   maxWidth = 960,
   keyboardVerticalOffset,
@@ -28,34 +31,99 @@ export function SakuraScreen({
   children: React.ReactNode;
   scroll?: boolean;
   scrollEnabled?: boolean;
+  avoidKeyboard?: boolean;
   contentStyle?: StyleProp<ViewStyle>;
   maxWidth?: number;
   keyboardVerticalOffset?: number;
 }) {
   const theme = useSakuraTheme();
-  const offset = keyboardVerticalOffset ?? (Platform.OS === 'ios' ? 88 : 24);
+  const insets = useSafeAreaInsets();
+  const [androidExtraKbPadding, setAndroidExtraKbPadding] = useState(0);
+  const [iosKeyboardVisible, setIosKeyboardVisible] = useState(false);
+  const baselineWindowHeightRef = useRef(Dimensions.get('window').height);
+
+  // Track keyboard state cleanly:
+  // - iOS: reduce bottom safe-area padding when keyboard opens so focused inputs sit snug above keyboard.
+  // - Android: apply ONLY uncompensated keyboard height when edge-to-edge doesn't shrink window height.
+  useEffect(() => {
+    if (Platform.OS === 'ios') {
+      const onShow = Keyboard.addListener('keyboardWillShow', () => setIosKeyboardVisible(true));
+      const onHide = Keyboard.addListener('keyboardWillHide', () => setIosKeyboardVisible(false));
+      return () => {
+        onShow.remove();
+        onHide.remove();
+      };
+    }
+    if (Platform.OS !== 'android') return;
+    const onShow = Keyboard.addListener('keyboardDidShow', (evt) => {
+      const currentH = Dimensions.get('window').height;
+      const shrunk = Math.max(0, baselineWindowHeightRef.current - currentH);
+      const kbH = evt.endCoordinates?.height ?? 0;
+      const uncompensated = Math.max(0, Math.round(kbH - shrunk));
+      setAndroidExtraKbPadding(uncompensated > 16 ? uncompensated : 0);
+    });
+    const onHide = Keyboard.addListener('keyboardDidHide', () => {
+      baselineWindowHeightRef.current = Dimensions.get('window').height;
+      setAndroidExtraKbPadding(0);
+    });
+    return () => {
+      onShow.remove();
+      onHide.remove();
+    };
+  }, []);
+
+  const bottomPad =
+    Platform.OS === 'ios' && iosKeyboardVisible
+      ? 16
+      : Math.max(24, insets.bottom + 12) + androidExtraKbPadding;
+
+  if (scroll) {
+    // On iOS, native ScrollView automaticallyAdjustKeyboardInsets positions the focused TextInput
+    // snugly right above the keyboard without stacking a second KeyboardAvoidingView offset.
+    return (
+      <SafeAreaView style={[styles.safe, { backgroundColor: theme.bg }]} edges={['top']}>
+        <ScrollView
+          style={styles.flex}
+          scrollEnabled={scrollEnabled}
+          contentContainerStyle={[styles.scrollContent, { paddingBottom: bottomPad }, contentStyle]}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
+          automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}
+        >
+          <View style={[styles.maxWidthWrap, { maxWidth }]}>{children}</View>
+        </ScrollView>
+      </SafeAreaView>
+    );
+  }
+
+  const shouldAvoidKeyboard = avoidKeyboard ?? false;
+  const content = (
+    <View
+      style={[
+        styles.flex,
+        styles.maxWidthWrap,
+        { maxWidth, paddingBottom: androidExtraKbPadding },
+        contentStyle,
+      ]}
+    >
+      {children}
+    </View>
+  );
+
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: theme.bg }]} edges={['top']}>
-      <KeyboardAvoidingView
-        style={styles.flex}
-        behavior={Platform.OS === 'ios' ? 'padding' : Platform.OS === 'android' ? 'height' : undefined}
-        keyboardVerticalOffset={offset}
-      >
-        {scroll ? (
-          <ScrollView
-            scrollEnabled={scrollEnabled}
-            contentContainerStyle={[styles.scrollContent, contentStyle]}
-            showsVerticalScrollIndicator={false}
-            keyboardShouldPersistTaps="handled"
-            keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
-            automaticallyAdjustKeyboardInsets
-          >
-            <View style={[styles.maxWidthWrap, { maxWidth }]}>{children}</View>
-          </ScrollView>
-        ) : (
-          <View style={[styles.flex, styles.maxWidthWrap, { maxWidth }, contentStyle]}>{children}</View>
-        )}
-      </KeyboardAvoidingView>
+      {shouldAvoidKeyboard && Platform.OS === 'ios' ? (
+        <KeyboardAvoidingView
+          style={styles.flex}
+          behavior="padding"
+          keyboardVerticalOffset={keyboardVerticalOffset ?? 0}
+        >
+          {content}
+        </KeyboardAvoidingView>
+      ) : (
+        content
+      )}
     </SafeAreaView>
   );
 }
@@ -307,7 +375,7 @@ export function SectionHeader({
 const styles = StyleSheet.create({
   safe: { flex: 1 },
   flex: { flex: 1 },
-  scrollContent: { paddingHorizontal: 16, paddingBottom: 120, paddingTop: 8 },
+  scrollContent: { paddingHorizontal: 16, paddingBottom: 24, paddingTop: 8 },
   maxWidthWrap: { width: '100%', maxWidth: 960, alignSelf: 'center' },
   card: {
     borderRadius: 18,

@@ -26,6 +26,7 @@
     "android": {
       "package": "com.sakurajapanese.app",
       "versionCode": 1,
+      "softwareKeyboardLayoutMode": "resize",
       "adaptiveIcon": {
         "foregroundImage": "./assets/icon.png",
         "backgroundColor": "#FFF5F8"
@@ -49,8 +50,8 @@
       "typedRoutes": false
     },
     "extra": {
-      "apiBaseUrl": "http://192.168.10.3:4000/api",
-      "wsBaseUrl": "ws://192.168.10.3:4000/ws",
+      "apiBaseUrl": "http://192.168.43.125:4000/api",
+      "wsBaseUrl": "ws://192.168.43.125:4000/ws",
       "eas": {
         "projectId": "00000000-0000-0000-0000-000000000000"
       }

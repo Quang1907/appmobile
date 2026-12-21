@@ -16,6 +16,7 @@ import {
   type DownloadedPackageRecord,
   type OfflineBundleData,
 } from '../src/storage/offlineDb';
+import { sakuraAlert } from '../src/store/useAlertStore';
 import { useAppStore } from '../src/store/useAppStore';
 import { useSakuraTheme } from '../src/theme/sakuraTheme';
 
@@ -76,7 +77,15 @@ export default function OfflineManagerScreen() {
 
   const handleDownload = async (pkg: ServerPackage) => {
     if (!pkg.canDownload) {
-      setNotice(`🔒 Gói ${pkg.jlptCode} dành cho thành viên SAKURA PRO. Vào Cài đặt để nâng cấp ngay!`);
+      sakuraAlert.show({
+        tone: 'info',
+        badge: 'SAKURA PRO',
+        title: `Mở khóa gói Offline JLPT ${pkg.jlptCode}`,
+        message: `Gói dữ liệu Offline ${pkg.jlptCode} dành cho thành viên SAKURA PRO. Nâng cấp trong mục Cài đặt để học không cần Internet toàn bộ N5–N1!`,
+        primaryLabel: 'Mở Cài đặt nâng cấp',
+        secondaryLabel: 'Để sau',
+        onConfirm: () => router.push('/settings'),
+      });
       return;
     }
     setNotice(null);
@@ -104,24 +113,51 @@ export default function OfflineManagerScreen() {
       );
       setDownloadProgress(100);
       await refreshLocalState();
-      setNotice(`✅ Đã tải thành công gói JLPT ${pkg.jlptCode} (${formatBytes(res.sizeBytes)}) vào ${Platform.OS === 'web' ? 'IndexedDB (PWA)' : 'SQLite thiết bị'}!`);
+      const targetStorage = Platform.OS === 'web' ? 'IndexedDB (PWA)' : 'SQLite thiết bị';
+      const successMsg = `Đã tải thành công gói JLPT ${pkg.jlptCode} (${formatBytes(res.sizeBytes)}) vào ${targetStorage}!`;
+      setNotice(`✅ ${successMsg}`);
+      sakuraAlert.success(`Tải gói JLPT ${pkg.jlptCode} thành công!`, successMsg, {
+        badge: formatBytes(res.sizeBytes),
+        details: [
+          `🔤 ${pkg.vocabCount} từ vựng & bảng chia thể`,
+          `漢 ${pkg.kanjiCount} chữ KanjiVG kèm thứ tự nét`,
+          `🧩 ${pkg.grammarCount} mẫu ngữ pháp tương thích`,
+          `💬 ${pkg.sentenceCount} câu ví dụ Nhật – Việt`,
+        ],
+      });
     } catch (e) {
-      setNotice(`⚠️ ${(e as Error).message}`);
+      const msg = (e as Error).message;
+      setNotice(`⚠️ ${msg}`);
+      sakuraAlert.error(`Không thể tải gói ${pkg.jlptCode}`, msg);
     } finally {
       setDownloadingCode(null);
       setDownloadProgress(0);
     }
   };
 
-  const handleDelete = async (jlptCode: string) => {
-    await offlineDb.deletePackage(jlptCode);
-    await refreshLocalState();
-    setNotice(`🗑️ Đã xóa gói Offline JLPT ${jlptCode} để giải phóng dung lượng.`);
+  const handleDelete = (jlptCode: string) => {
+    sakuraAlert.confirm(
+      `Xóa gói Offline JLPT ${jlptCode}?`,
+      `Dữ liệu Offline của ${jlptCode} sẽ bị xóa khỏi thiết bị để giải phóng bộ nhớ. Bạn có thể tải lại bất cứ lúc nào khi có mạng.`,
+      async () => {
+        await offlineDb.deletePackage(jlptCode);
+        await refreshLocalState();
+        const msg = `Đã xóa gói Offline JLPT ${jlptCode} để giải phóng dung lượng.`;
+        setNotice(`🗑️ ${msg}`);
+        sakuraAlert.success('Đã xóa gói Offline', msg);
+      },
+      { destructive: true, primaryLabel: 'Xóa gói', secondaryLabel: 'Hủy' }
+    );
   };
 
   const handleSyncNow = async () => {
     if (!accessToken) {
-      router.push('/(auth)/login');
+      sakuraAlert.confirm(
+        'Cần đăng nhập để đồng bộ',
+        'Đăng nhập tài khoản Sakura để đẩy tiến độ học Offline lên máy chủ và đồng bộ trên iOS, Android, Web.',
+        () => router.push('/(auth)/login'),
+        { primaryLabel: 'Đăng nhập', secondaryLabel: 'Để sau' }
+      );
       return;
     }
     setSyncing(true);
@@ -129,9 +165,13 @@ export default function OfflineManagerScreen() {
       const res = await syncPendingMutationsNow();
       await apiRequest('/sync/pull');
       await refreshLocalState();
-      setNotice(`🔄 Đồng bộ đa thiết bị thành công! Đã đẩy ${res.synced} bản ghi tiến độ và tải dữ liệu mới nhất.`);
+      const msg = `Đã đẩy ${res.synced} bản ghi tiến độ và tải dữ liệu mới nhất giữa các thiết bị.`;
+      setNotice(`🔄 Đồng bộ đa thiết bị thành công! ${msg}`);
+      sakuraAlert.success('Đồng bộ hoàn tất!', msg, { badge: `${res.synced} bản ghi` });
     } catch (e) {
-      setNotice(`⚠️ Lỗi đồng bộ: ${(e as Error).message}`);
+      const msg = (e as Error).message;
+      setNotice(`⚠️ Lỗi đồng bộ: ${msg}`);
+      sakuraAlert.error('Đồng bộ thất bại', msg);
     } finally {
       setSyncing(false);
     }
@@ -240,7 +280,7 @@ export default function OfflineManagerScreen() {
                     icon={pkg.canDownload ? 'cloud-download' : 'lock-closed'}
                     variant={pkg.canDownload ? 'primary' : 'secondary'}
                     loading={isDownloading}
-                    onPress={() => (pkg.canDownload ? handleDownload(pkg) : router.push('/settings'))}
+                    onPress={() => handleDownload(pkg)}
                     style={{ flex: 1, paddingVertical: 9 }}
                   />
                 )}

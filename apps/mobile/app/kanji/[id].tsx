@@ -3,6 +3,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import Svg, { G, Path } from 'react-native-svg';
+import { EntityCommentsSection } from '../../src/components/EntityCommentsSection';
 import { JlptBadge } from '../../src/components/PosBadge';
 import {
   SakuraButton,
@@ -152,6 +153,13 @@ export default function KanjiDetailScreen() {
                 Nguồn chuẩn: {k.provenance.map((p) => `${p.name} (${p.license_name})`).join(' · ')}
               </Text>
             </SakuraCard>
+
+            {/* Interactive Community Comments & Kanji Mnemonics */}
+            <EntityCommentsSection
+              targetType="kanji"
+              targetId={k.id}
+              targetLabel={`${k.characterJa} 【${k.hanViet}】 — ${k.meaningVi}`}
+            />
           </>
         )}
       </SakuraStateView>

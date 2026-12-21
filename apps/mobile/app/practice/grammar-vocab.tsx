@@ -32,6 +32,7 @@ import {
 } from '../../src/components/SakuraPrimitives';
 import { apiRequest, submitOrQueueReview } from '../../src/services/api';
 import { offlineDb } from '../../src/storage/offlineDb';
+import { sakuraAlert } from '../../src/store/useAlertStore';
 import { useAppStore } from '../../src/store/useAppStore';
 import { useSakuraTheme } from '../../src/theme/sakuraTheme';
 
@@ -72,7 +73,10 @@ interface CompatibleEntry {
   rule: {
     id: number;
     requiredConjugation: string;
+    prefixJa?: string;
     suffixJa: string;
+    suffixKana?: string;
+    followingClauseType?: string;
     transformationRuleVi: string;
     followingClauseHintVi: string;
   };
@@ -80,18 +84,30 @@ interface CompatibleEntry {
   expectedSegmentKanji: string;
 }
 
+interface AiExampleItem {
+  sentenceJa: string;
+  readingKana: string;
+  romaji: string;
+  meaningVi: string;
+  naturalnessNoteVi: string;
+  containsTargetWord?: boolean;
+  matchedTargetSegment?: string;
+  breakdown: Array<{ part: string; explanationVi: string }>;
+}
+
 interface AiExampleResult {
   isOfficial: false;
   provider: string;
+  targetSegmentJa?: string;
+  targetSegmentKana?: string;
   conjugationSummaryVi: string;
-  examples: Array<{
-    sentenceJa: string;
-    readingKana: string;
-    romaji: string;
-    meaningVi: string;
-    naturalnessNoteVi: string;
-    breakdown: Array<{ part: string; explanationVi: string }>;
-  }>;
+  examples: AiExampleItem[];
+  referenceExamples?: AiExampleItem[];
+  verificationSummary?: {
+    totalExamples: number;
+    allMatchTargetWord: boolean;
+    referenceCount: number;
+  };
 }
 
 type PosSubFilter = 'ALL' | 'verb_g1' | 'verb_g2' | 'verb_g3' | 'noun' | 'adj_i' | 'adj_na';
@@ -333,7 +349,10 @@ export default function GrammarVocabCombinerScreen() {
             rule: {
               id: m.rule.id,
               requiredConjugation: m.rule.requiredConjugation,
+              prefixJa: m.rule.prefixJa,
               suffixJa: m.rule.suffixJa,
+              suffixKana: m.rule.suffixKana,
+              followingClauseType: m.rule.followingClauseType,
               transformationRuleVi: m.rule.transformationRuleVi,
               followingClauseHintVi: m.rule.followingClauseHintVi,
             },
@@ -487,7 +506,7 @@ export default function GrammarVocabCombinerScreen() {
   };
 
   const handleCheck = async () => {
-    if (!selectedGrammarId || !currentMatch || !userGrammarPhrase.trim()) return;
+    if (!selectedGrammarId || !currentMatch || (!userGrammarPhrase.trim() && !userFullSentence.trim())) return;
     setChecking(true);
     try {
       const res = await apiRequest<{ result: GrammarExerciseCheckResult; xpEarned: number }>(
@@ -534,13 +553,15 @@ export default function GrammarVocabCombinerScreen() {
                 ? 'group3'
                 : null,
         requiredConjugation: currentMatch.rule.requiredConjugation as GrammarCompatibilityRule['requiredConjugation'],
-        prefixJa: '',
+        prefixJa: currentMatch.rule.prefixJa ?? '',
         suffixJa: currentMatch.rule.suffixJa,
-        suffixKana: currentMatch.rule.suffixJa,
+        suffixKana: currentMatch.rule.suffixKana ?? currentMatch.rule.suffixJa,
         requiredTag: null,
         excludedTag: null,
         transitivityFilter: 'any',
-        followingClauseType: currentMatch.rule.suffixJa === 'あとで' ? 'after_action' : 'sentence_end',
+        followingClauseType:
+          (currentMatch.rule.followingClauseType as GrammarCompatibilityRule['followingClauseType']) ??
+          (currentMatch.rule.suffixJa === 'あとで' ? 'after_action' : 'sentence_end'),
         followingClauseHintVi: currentMatch.rule.followingClauseHintVi,
         transformationRuleVi: currentMatch.rule.transformationRuleVi,
       };
@@ -592,7 +613,12 @@ export default function GrammarVocabCombinerScreen() {
   const handleGenerateAiExamples = async () => {
     if (!selectedGrammarId || !currentMatch) return;
     if (!accessToken) {
-      router.push('/(auth)/login');
+      sakuraAlert.confirm(
+        'Đăng nhập để dùng AI Sakura Sensei',
+        'Hãy đăng nhập tài khoản Sakura để tạo câu ví dụ chuẩn từ vựng + ngữ pháp và phân tích chi tiết từng thành phần.',
+        () => router.push('/(auth)/login'),
+        { primaryLabel: 'Đăng nhập ngay', secondaryLabel: 'Để sau' }
+      );
       return;
     }
     setAiError(null);
@@ -608,7 +634,9 @@ export default function GrammarVocabCombinerScreen() {
       });
       setAiExamples(res.data);
     } catch (e) {
-      setAiError((e as Error).message);
+      const msg = (e as Error).message;
+      setAiError(msg);
+      sakuraAlert.error('AI Sakura Sensei chưa thể tạo ví dụ', msg);
     } finally {
       setAiLoading(false);
     }
@@ -1501,7 +1529,8 @@ export default function GrammarVocabCombinerScreen() {
           <TextInput
             value={userFullSentence}
             onChangeText={setUserFullSentence}
-            placeholder="Nhập câu tiếng Nhật đầy đủ (có vế sau tự nhiên)..."
+            onSubmitEditing={handleCheck}
+            placeholder="Nhập câu tiếng Nhật đầy đủ (có ngữ cảnh & vế sau tự nhiên)..."
             placeholderTextColor={theme.textMuted}
             style={[
               styles.input,
@@ -1514,7 +1543,7 @@ export default function GrammarVocabCombinerScreen() {
               title="Kiểm tra đáp án"
               icon="checkmark-circle"
               loading={checking}
-              disabled={!userGrammarPhrase.trim()}
+              disabled={!userGrammarPhrase.trim() && !userFullSentence.trim()}
               onPress={handleCheck}
               style={{ flex: 1 }}
             />
@@ -1551,6 +1580,116 @@ export default function GrammarVocabCombinerScreen() {
             </Text>
           ))}
 
+          {checkResult.result.sentenceEvaluation && (
+            <View
+              style={[
+                styles.suggestBox,
+                {
+                  backgroundColor: theme.card,
+                  borderWidth: 1,
+                  borderColor:
+                    checkResult.result.sentenceEvaluation.status === 'excellent'
+                      ? theme.success
+                      : checkResult.result.sentenceEvaluation.status === 'good'
+                        ? theme.warning
+                        : theme.danger,
+                },
+              ]}
+            >
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                <Text style={{ fontSize: 12.5, fontWeight: '900', color: theme.secondary, flex: 1 }}>
+                  📝 PHÂN TÍCH CÂU HOÀN CHỈNH BẠN TỰ ĐẶT
+                </Text>
+                <View
+                  style={{
+                    backgroundColor:
+                      checkResult.result.sentenceEvaluation.status === 'excellent'
+                        ? theme.successSoft
+                        : checkResult.result.sentenceEvaluation.status === 'good'
+                          ? theme.warningSoft
+                          : theme.dangerSoft,
+                    borderRadius: 999,
+                    paddingHorizontal: 9,
+                    paddingVertical: 3,
+                  }}
+                >
+                  <Text
+                    style={{
+                      fontSize: 11,
+                      fontWeight: '900',
+                      color:
+                        checkResult.result.sentenceEvaluation.status === 'excellent'
+                          ? theme.success
+                          : checkResult.result.sentenceEvaluation.status === 'good'
+                            ? theme.warning
+                            : theme.danger,
+                    }}
+                  >
+                    {checkResult.result.sentenceEvaluation.status === 'excellent'
+                      ? 'Xuất sắc'
+                      : checkResult.result.sentenceEvaluation.status === 'good'
+                        ? 'Khá tốt'
+                        : 'Cần sửa'}{' '}
+                    · {checkResult.result.sentenceEvaluation.score}/100
+                  </Text>
+                </View>
+              </View>
+
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginTop: 6 }}>
+                <Text style={{ fontSize: 16, fontWeight: '900', color: theme.text, flex: 1 }}>
+                  「{checkResult.result.sentenceEvaluation.submittedSentence}」
+                </Text>
+                <SpeakButton text={checkResult.result.sentenceEvaluation.submittedSentence} size="sm" />
+              </View>
+
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
+                {[
+                  { ok: checkResult.result.sentenceEvaluation.hasTargetSegment, label: 'Đúng cụm ngữ pháp' },
+                  { ok: checkResult.result.sentenceEvaluation.hasContextBefore, label: 'Có ngữ cảnh trước' },
+                  { ok: checkResult.result.sentenceEvaluation.hasFollowingClause, label: 'Đủ vế sau' },
+                  { ok: checkResult.result.sentenceEvaluation.hasProperEnding, label: 'Kết câu tự nhiên' },
+                ].map((chk, ci) => (
+                  <View
+                    key={ci}
+                    style={{
+                      backgroundColor: chk.ok ? theme.successSoft : theme.bgSoft,
+                      borderRadius: 999,
+                      paddingHorizontal: 8,
+                      paddingVertical: 3,
+                    }}
+                  >
+                    <Text
+                      style={{
+                        fontSize: 11,
+                        fontWeight: '800',
+                        color: chk.ok ? theme.success : theme.textMuted,
+                      }}
+                    >
+                      {chk.ok ? '✓' : '○'} {chk.label}
+                    </Text>
+                  </View>
+                ))}
+              </View>
+
+              {checkResult.result.sentenceEvaluation.feedbackVi.map((line, si) => (
+                <Text key={`sf-${si}`} style={{ fontSize: 12.5, color: theme.text, marginTop: 5, lineHeight: 18 }}>
+                  {line}
+                </Text>
+              ))}
+
+              {checkResult.result.sentenceEvaluation.suggestionsVi.length > 0 && (
+                <View style={{ marginTop: 6, paddingTop: 6, borderTopWidth: 1, borderTopColor: theme.border }}>
+                  <Text style={{ fontSize: 11.5, fontWeight: '800', color: theme.primary }}>💡 Gợi ý hoàn thiện:</Text>
+                  {checkResult.result.sentenceEvaluation.suggestionsVi.map((sug, sgi) => (
+                    <Text key={`ss-${sgi}`} style={{ fontSize: 12.5, color: theme.textSecondary, marginTop: 3 }}>
+                      • {sug}
+                    </Text>
+                  ))}
+                </View>
+              )}
+            </View>
+          )}
+
           <View style={[styles.suggestBox, { backgroundColor: theme.card }]}>
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
               <Text style={{ fontSize: 12, fontWeight: '800', color: theme.primary }}>
@@ -1581,13 +1720,13 @@ export default function GrammarVocabCombinerScreen() {
           {filteredCompatible.length > 1 && (
             <View style={{ flexDirection: 'row', gap: 10, marginTop: 12 }}>
               <SakuraButton
-                title="Từ tương thích tiếp theo →"
+                title="Từ tiếp theo →"
                 icon="arrow-forward-circle"
                 onPress={handleNextVocab}
-                style={{ flex: 1.3 }}
+                style={{ flex: 1.2 }}
               />
               <SakuraButton
-                title="Từ ngẫu nhiên"
+                title="Ngẫu nhiên"
                 icon="shuffle"
                 variant="outline"
                 onPress={() => handlePickRandomVocab(false)}
@@ -1607,15 +1746,17 @@ export default function GrammarVocabCombinerScreen() {
 
       {aiExamples && (
         <SakuraCard style={{ marginTop: 12, borderColor: theme.secondary }}>
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-            <Text style={{ fontSize: 14, fontWeight: '900', color: theme.secondary }}>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 6, marginBottom: 8 }}>
+            <Text style={{ fontSize: 14.5, fontWeight: '900', color: theme.secondary, flexShrink: 1 }}>
               ✨ Ví dụ tạo bởi AI Sakura Sensei
             </Text>
-            <Text style={{ fontSize: 10.5, fontWeight: '700', color: theme.textMuted }}>
-              AI Generated · Không phải từ điển chính thức
-            </Text>
+            <View style={{ backgroundColor: theme.secondarySoft, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 3 }}>
+              <Text style={{ fontSize: 10.5, fontWeight: '700', color: theme.secondary }}>
+                AI Generated · Không phải từ điển chính thức
+              </Text>
+            </View>
           </View>
-          <Text style={{ fontSize: 13, color: theme.textSecondary, marginBottom: 10 }}>
+          <Text style={{ fontSize: 13, color: theme.textSecondary, marginBottom: 10, lineHeight: 19 }}>
             {aiExamples.conjugationSummaryVi}
           </Text>
 
@@ -1623,6 +1764,22 @@ export default function GrammarVocabCombinerScreen() {
             <View key={idx} style={[styles.aiExCard, { backgroundColor: theme.bgSoft, borderColor: theme.border }]}>
               <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
                 <View style={{ flex: 1 }}>
+                  {(ex.containsTargetWord ?? true) && (ex.matchedTargetSegment || aiExamples.targetSegmentJa) ? (
+                    <View
+                      style={{
+                        alignSelf: 'flex-start',
+                        backgroundColor: theme.successSoft,
+                        borderRadius: 999,
+                        paddingHorizontal: 8,
+                        paddingVertical: 2,
+                        marginBottom: 5,
+                      }}
+                    >
+                      <Text style={{ fontSize: 10.5, fontWeight: '800', color: theme.success }}>
+                        ✓ Khớp đúng cụm: {ex.matchedTargetSegment || aiExamples.targetSegmentJa}
+                      </Text>
+                    </View>
+                  ) : null}
                   <Text style={{ fontSize: 17, fontWeight: '900', color: theme.text }}>{ex.sentenceJa}</Text>
                   <Text style={{ fontSize: 12.5, color: theme.primary, marginTop: 2 }}>{ex.readingKana}</Text>
                   <Text style={{ fontSize: 13.5, fontWeight: '700', color: theme.text, marginTop: 4 }}>{ex.meaningVi}</Text>
@@ -1631,13 +1788,35 @@ export default function GrammarVocabCombinerScreen() {
               </View>
               <View style={{ marginTop: 8, gap: 4 }}>
                 {ex.breakdown.map((b, bi) => (
-                  <Text key={bi} style={{ fontSize: 12, color: theme.textSecondary }}>
+                  <Text key={bi} style={{ fontSize: 12, color: theme.textSecondary, lineHeight: 17 }}>
                     • <Text style={{ fontWeight: '800', color: theme.text }}>{b.part}:</Text> {b.explanationVi}
                   </Text>
                 ))}
               </View>
             </View>
           ))}
+
+          {aiExamples.referenceExamples && aiExamples.referenceExamples.length > 0 && (
+            <View style={{ marginTop: 10, paddingTop: 10, borderTopWidth: 1, borderTopColor: theme.border }}>
+              <Text style={{ fontSize: 12, fontWeight: '800', color: theme.textMuted, marginBottom: 6 }}>
+                📚 Câu tham khảo khác cùng mẫu ngữ pháp (từ vựng khác để đối chiếu):
+              </Text>
+              {aiExamples.referenceExamples.map((ex, idx) => (
+                <View key={`ref-${idx}`} style={[styles.aiExCard, { backgroundColor: theme.cardElevated, borderColor: theme.border }]}>
+                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={{ fontSize: 15, fontWeight: '800', color: theme.text }}>{ex.sentenceJa}</Text>
+                      <Text style={{ fontSize: 11.5, color: theme.primary, marginTop: 2 }}>{ex.readingKana}</Text>
+                      <Text style={{ fontSize: 12.5, fontWeight: '600', color: theme.textSecondary, marginTop: 3 }}>
+                        {ex.meaningVi}
+                      </Text>
+                    </View>
+                    <SpeakButton text={ex.sentenceJa} size="sm" />
+                  </View>
+                </View>
+              ))}
+            </View>
+          )}
         </SakuraCard>
       )}
     </SakuraScreen>

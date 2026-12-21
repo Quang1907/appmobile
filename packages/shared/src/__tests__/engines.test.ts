@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  analyzeJapaneseSentenceWithReasoning,
   calculateReviewPriority,
   checkConjugationAnswer,
   conjugateAllForms,
@@ -249,11 +250,46 @@ describe('Grammar Compatibility & Exercise Engine', () => {
     },
   ];
 
-  it('strictly excludes incompatible object nouns while matching valid verbs & event nouns', () => {
-    const matches = filterCompatibleVocabulary(sampleGrammar, vocabPool);
+  it('strictly excludes incompatible object nouns and dirty affix/multi-reading entries', () => {
+    const dirtyEntries: VocabularyItem[] = [
+      {
+        id: 99,
+        canonicalKey: '～語',
+        kanji: '～語',
+        hiragana: '～ご',
+        romaji: '~go',
+        primaryMeaningVi: 'tiếng ...; ngôn ngữ ...; từ',
+        primaryMeaningEn: 'language',
+        wordTypeCode: 'noun_common',
+        wordTypeNameVi: 'Danh từ thông thường',
+        wordParentCategory: 'noun',
+        jlptCode: 'N5',
+        transitivity: 'none',
+        tags: ['event_action'],
+      },
+      {
+        id: 100,
+        canonicalKey: 'いく;ゆく',
+        kanji: '行く',
+        hiragana: 'いく; ゆく',
+        romaji: 'iku',
+        primaryMeaningVi: 'đi',
+        primaryMeaningEn: 'to go',
+        wordTypeCode: 'verb_group2',
+        wordTypeNameVi: 'Động từ nhóm 2',
+        wordParentCategory: 'verb',
+        verbGroupCode: 'group2',
+        jlptCode: 'N5',
+        transitivity: 'none',
+        tags: [],
+      },
+    ];
+    const matches = filterCompatibleVocabulary(sampleGrammar, [...vocabPool, ...dirtyEntries]);
     const matchedIds = matches.map((m) => m.vocabulary.id);
     expect(matchedIds).toEqual([1, 2]);
     expect(matchedIds).not.toContain(3); // 机 (desk) must NOT appear for ～たあとで / Nのあとで!
+    expect(matchedIds).not.toContain(99); // ～語 affix must NOT appear!
+    expect(matchedIds).not.toContain(100); // multi-reading ';' entry must NOT appear!
     expect(matches[0]!.expectedSegmentKanji).toBe('食べたあとで');
     expect(matches[1]!.expectedSegmentKanji).toBe('仕事のあとで');
   });
@@ -308,6 +344,94 @@ describe('Grammar Compatibility & Exercise Engine', () => {
     expect(incomplete.isGrammarCorrect).toBe(true);
     expect(incomplete.isSentenceNatural).toBe(false);
     expect(incomplete.overallPassed).toBe(false);
+    expect(incomplete.sentenceEvaluation?.hasFollowingClause).toBe(false);
+    expect(incomplete.sentenceEvaluation?.suggestionsVi.length).toBeGreaterThan(0);
+  });
+
+  it('handles prefixJa rules (e.g. なかなか～ない) without duplication and evaluates full sentences thoroughly', () => {
+    const nakanakaGrammar: GrammarItem = {
+      id: 999,
+      slug: 'nakanaka-nai',
+      titleJa: 'なかなか～ない',
+      titleRomaji: 'nakanaka ~ nai',
+      meaningVi: 'mãi mà không / khó mà',
+      meaningEn: 'not easily / hard to',
+      jlptCode: 'N4',
+      lessonId: 30,
+      summaryVi: 'Diễn tả việc gì đó mãi không xảy ra như mong đợi.',
+      detailedExplanationVi: 'Đặt なかなか trước động từ chia thể ない.',
+      followingClauseRuleVi: 'Thường kết thúc câu bằng thể phủ định.',
+      patterns: [],
+      compatibilityRules: [
+        {
+          id: 901,
+          grammarId: 999,
+          wordTypeCode: 'verb_group1',
+          verbGroupCode: 'group1',
+          requiredConjugation: 'nai',
+          prefixJa: 'なかなか',
+          suffixJa: '',
+          suffixKana: '',
+          requiredTag: null,
+          excludedTag: null,
+          transitivityFilter: 'any',
+          followingClauseType: 'sentence_end',
+          followingClauseHintVi: 'Kết thúc câu ở thể phủ định.',
+          transformationRuleVi: 'Đặt 「なかなか」 phía trước, chia Động từ nhóm 1 sang thể ない.',
+        },
+      ],
+    };
+
+    const tsukauVocab: VocabularyItem = {
+      id: 500,
+      canonicalKey: '使う:つかう',
+      kanji: '使う',
+      hiragana: 'つかう',
+      katakana: null,
+      romaji: 'tsukau',
+      hanViet: 'SỬ',
+      primaryMeaningVi: 'sử dụng',
+      primaryMeaningEn: 'to use',
+      wordTypeCode: 'verb_group1',
+      wordTypeNameVi: 'Động từ nhóm 1',
+      wordParentCategory: 'verb',
+      verbGroupCode: 'group1',
+      transitivity: 'transitive',
+      jlptCode: 'N5',
+      lessonId: 10,
+      tags: [],
+    };
+
+    const res = validateGrammarVocabExercise({
+      grammar: nakanakaGrammar,
+      rule: nakanakaGrammar.compatibilityRules[0]!,
+      vocabulary: tsukauVocab,
+      userConjugatedInput: 'なかなか使わない',
+      userFullSentence: '毎日パソコンをなかなか使わない。',
+    });
+
+    expect(res.expectedSegmentKanji).toBe('なかなか使わない');
+    expect(res.expectedSegmentKana).toBe('なかなかつかわない');
+    expect(res.isConjugationCorrect).toBe(true);
+    expect(res.isGrammarCorrect).toBe(true);
+    expect(res.isSentenceNatural).toBe(true);
+    expect(res.overallPassed).toBe(true);
+    expect(res.sentenceEvaluation).toBeTruthy();
+    expect(res.sentenceEvaluation?.status).toBe('excellent');
+    expect(res.sentenceEvaluation?.score).toBeGreaterThanOrEqual(85);
+    expect(res.sentenceEvaluation?.hasTargetSegment).toBe(true);
+    expect(res.sentenceEvaluation?.hasContextBefore).toBe(true);
+
+    // Submitting ONLY Field #2 (full sentence) without Field #1 also evaluates cleanly
+    const sentOnly = validateGrammarVocabExercise({
+      grammar: nakanakaGrammar,
+      rule: nakanakaGrammar.compatibilityRules[0]!,
+      vocabulary: tsukauVocab,
+      userConjugatedInput: '',
+      userFullSentence: '毎日パソコンをなかなか使わない。',
+    });
+    expect(sentOnly.overallPassed).toBe(true);
+    expect(sentOnly.sentenceEvaluation?.status).toBe('excellent');
   });
 
   it('evaluates sentence tile order accurately', () => {
@@ -379,5 +503,68 @@ describe('Adaptive Spaced Repetition (SRS) Engine', () => {
     const failPriority = calculateReviewPriority(failed, new Date(baseTime.getTime() + 3600000));
     const strongPriority = calculateReviewPriority(strong, new Date(baseTime.getTime() + 3600000));
     expect(failPriority).toBeGreaterThan(strongPriority);
+  });
+});
+
+describe('Japanese Language Reasoning Engine (6 Engines · 12 Steps)', () => {
+  it('Case A: 手袋が行った。 flags semantic anomaly without hard failure and proposes 4 distinct intent fixes', () => {
+    const res = analyzeJapaneseSentenceWithReasoning({ sentence: '手袋が行った。' });
+    expect(res.verdict).toBe('SEMANTIC_ERROR');
+    expect(res.grammar.isGrammaticallyValid).toBe(true);
+    expect(res.semantics.agentCategory).toBe('OBJECT');
+    expect(res.semantics.agentSubtype).toBe('CLOTHING');
+    expect(res.semantics.actionCategory).toBe('MOVEMENT');
+    expect(res.semantics.supportsFigurativeOrPersonification).toBe(true);
+    const fixes = res.suggestedCorrections.map((s) => s.sentenceJa);
+    expect(fixes).toContain('手袋をなくした。');
+    expect(fixes).toContain('手袋がなくなった。');
+    expect(fixes).toContain('手袋を持って行った。');
+    expect(fixes).toContain('手袋が落ちた。');
+    expect(res.context.hypotheses.length).toBeGreaterThanOrEqual(2);
+    expect(res.exercises.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('Case B: 箱ないまで、買います。 detects calque/grammar error and explains まで vs たら', () => {
+    const res = analyzeJapaneseSentenceWithReasoning({ sentence: '箱ないまで、買います。' });
+    expect(res.verdict).toBe('GRAMMAR_ERROR');
+    expect(res.naturalness.possibleCalque).toBe(true);
+    expect(res.suggestedCorrections[0]?.sentenceJa).toBe('箱がなくなったら、買います。');
+    expect(res.explanationVi).toContain('まで');
+    expect(res.explanationVi).toContain('たら');
+    expect(res.exercises.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('Case C: 日本語を勉強したあとで、寝ます。 parses Group 3 verb + ta + あとで as CORRECT', () => {
+    const res = analyzeJapaneseSentenceWithReasoning({ sentence: '日本語を勉強したあとで、寝ます。' });
+    expect(res.verdict).toBe('CORRECT');
+    expect(res.grammar.isGrammaticallyValid).toBe(true);
+    expect(res.semantics.isSemanticallySound).toBe(true);
+    const studyTok = res.tokens.find((t) => t.lemma === '勉強する');
+    expect(studyTok?.verbGroupNumber).toBe(3);
+    expect(studyTok?.conjugationForm).toBe('ta');
+  });
+
+  it('Case D: 船が行った。 recognizes VEHICLE mobility and marks CORRECT', () => {
+    const res = analyzeJapaneseSentenceWithReasoning({ sentence: '船が行った。' });
+    expect(res.verdict).toBe('CORRECT');
+    expect(res.semantics.agentSubtype).toBe('VEHICLE');
+    expect(res.semantics.isSemanticallySound).toBe(true);
+  });
+
+  it('Case E: 時計が進んだ。 recognizes domain figurative meaning (running fast) instead of walking', () => {
+    const res = analyzeJapaneseSentenceWithReasoning({ sentence: '時計が進んだ。' });
+    expect(res.verdict).toBe('CORRECT');
+    expect(res.semantics.matchedIdioms.some((i) => i.expressionJa === '時計が進む')).toBe(true);
+    expect(res.translationVi).toContain('chạy nhanh');
+  });
+
+  it('Handles personification (風が歌った。), non-Japanese input, and fast latency', () => {
+    const personif = analyzeJapaneseSentenceWithReasoning({ sentence: '風が歌った。' });
+    expect(personif.verdict).toBe('CONTEXT_DEPENDENT');
+    expect(personif.semantics.supportsFigurativeOrPersonification).toBe(true);
+
+    const nonJa = analyzeJapaneseSentenceWithReasoning({ sentence: 'Hello world' });
+    expect(nonJa.verdict).toBe('INSUFFICIENT_CONTEXT');
+    expect(nonJa.processingTimeMs).toBeLessThan(200);
   });
 });

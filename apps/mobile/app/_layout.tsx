@@ -1,11 +1,12 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { Stack } from 'expo-router';
+import { Stack, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import React, { useEffect } from 'react';
-import { Platform, View } from 'react-native';
+import { Platform, Pressable, Text, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { SakuraAlertModal } from '../src/components/SakuraAlertModal';
 import { SakuraPetalsOverlay } from '../src/components/SakuraPetals';
-import { syncPendingMutationsNow } from '../src/services/api';
+import { ensureDefaultOfflineBundle, syncPendingMutationsNow } from '../src/services/api';
 import { connectSakuraSocket } from '../src/services/wsClient';
 import { useAppStore } from '../src/store/useAppStore';
 import { useSakuraTheme } from '../src/theme/sakuraTheme';
@@ -13,41 +14,63 @@ import { useSakuraTheme } from '../src/theme/sakuraTheme';
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
-      retry: 1,
+      networkMode: 'always',
+      retry: (failureCount, error) => {
+        if (error && typeof error === 'object' && 'status' in error && (error as { status?: number }).status === 0) {
+          return false;
+        }
+        return failureCount < 1;
+      },
       staleTime: 30_000,
+    },
+    mutations: {
+      networkMode: 'always',
     },
   },
 });
 
 function AppShell() {
+  const router = useRouter();
   const theme = useSakuraTheme();
   const accessToken = useAppStore((s) => s.accessToken);
+  const isOfflineMode = useAppStore((s) => s.isOfflineMode);
+  const setOfflineMode = useAppStore((s) => s.setOfflineMode);
 
-  // Register PWA Service Worker on Web for real offline shell caching
+  // Register PWA Service Worker on Web, bootstrap free N5 offline bundle, & sync browser online/offline status
   useEffect(() => {
+    ensureDefaultOfflineBundle().catch(() => {});
     if (Platform.OS === 'web' && typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
       navigator.serviceWorker.register('/sw.js').catch(() => {
         // ignore in unsupported dev frames
       });
     }
-  }, []);
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        setOfflineMode(true);
+      }
+      const handleOffline = () => setOfflineMode(true);
+      const handleOnline = () => {
+        setOfflineMode(false);
+        ensureDefaultOfflineBundle().catch(() => {});
+        syncPendingMutationsNow().catch(() => {});
+        queryClient.invalidateQueries().catch(() => {});
+      };
+      window.addEventListener('offline', handleOffline);
+      window.addEventListener('online', handleOnline);
+      return () => {
+        window.removeEventListener('offline', handleOffline);
+        window.removeEventListener('online', handleOnline);
+      };
+    }
+  }, [setOfflineMode]);
 
   // Auto-sync any pending offline mutations & connect live WebSocket on auth
   useEffect(() => {
     if (!accessToken) return;
     syncPendingMutationsNow().catch(() => {});
     const disconnectWs = connectSakuraSocket(queryClient);
-    let cleanupOnline: (() => void) | undefined;
-    if (Platform.OS === 'web' && typeof window !== 'undefined') {
-      const onOnline = () => {
-        syncPendingMutationsNow().catch(() => {});
-      };
-      window.addEventListener('online', onOnline);
-      cleanupOnline = () => window.removeEventListener('online', onOnline);
-    }
     return () => {
       disconnectWs();
-      cleanupOnline?.();
     };
   }, [accessToken]);
 
@@ -55,6 +78,26 @@ function AppShell() {
     <View style={{ flex: 1, backgroundColor: theme.bg }}>
       <StatusBar style={theme.isDark ? 'light' : 'dark'} />
       <SakuraPetalsOverlay />
+      {isOfflineMode && (
+        <Pressable
+          onPress={() => router.push('/offline')}
+          style={{
+            backgroundColor: theme.warningSoft,
+            borderBottomWidth: 1,
+            borderBottomColor: theme.warning,
+            paddingHorizontal: 14,
+            paddingVertical: 7,
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 8,
+          }}
+        >
+          <Text style={{ fontSize: 12, fontWeight: '800', color: theme.text }}>
+            📡 Chế độ Offline — Đang dùng dữ liệu đã lưu trên máy · Quản lý gói ›
+          </Text>
+        </Pressable>
+      )}
       <Stack
         screenOptions={{
           headerStyle: { backgroundColor: theme.card },
@@ -74,7 +117,7 @@ function AppShell() {
         <Stack.Screen name="lessons/detail/[id]" options={{ title: 'Nội dung bài học' }} />
         <Stack.Screen name="vocabulary/[id]" options={{ title: 'Chi tiết từ vựng' }} />
         <Stack.Screen name="kanji/[id]" options={{ title: 'Chi tiết Kanji' }} />
-        <Stack.Screen name="kanji/write/[id]" options={{ title: 'Luyện viết KanjiVG' }} />
+        <Stack.Screen name="kanji/write/[id]" options={{ title: 'Luyện viết KanjiVG', gestureEnabled: false }} />
         <Stack.Screen name="radicals/index" options={{ title: 'Bộ thủ Kanji' }} />
         <Stack.Screen name="radicals/[id]" options={{ title: 'Chi tiết bộ thủ' }} />
         <Stack.Screen name="grammar/[id]" options={{ title: 'Chi tiết ngữ pháp' }} />
@@ -88,12 +131,16 @@ function AppShell() {
         <Stack.Screen name="practice/flashcards" options={{ title: 'Flashcard Ghi Nhớ' }} />
         <Stack.Screen name="practice/minigame" options={{ title: 'Sakura Mini-Game' }} />
         <Stack.Screen name="ai-teacher" options={{ title: 'AI Teacher – Sakura Sensei' }} />
+        <Stack.Screen name="learning-center" options={{ title: 'Trung tâm Học tập Thông minh' }} />
+        <Stack.Screen name="search" options={{ title: 'Tìm kiếm Từ vựng · Kanji · Ngữ pháp' }} />
+        <Stack.Screen name="feedback" options={{ title: 'Góp ý & Báo lỗi' }} />
         <Stack.Screen name="stats" options={{ title: 'Thống kê & Tủ đồ Chibi' }} />
         <Stack.Screen name="settings" options={{ title: 'Cài đặt & Tài khoản' }} />
         <Stack.Screen name="offline" options={{ title: 'Quản lý Offline & Đồng bộ' }} />
         <Stack.Screen name="admin" options={{ title: 'Quản trị hệ thống (Admin)' }} />
         <Stack.Screen name="legal" options={{ title: 'Quyền riêng tư & Điều khoản' }} />
       </Stack>
+      <SakuraAlertModal />
     </View>
   );
 }

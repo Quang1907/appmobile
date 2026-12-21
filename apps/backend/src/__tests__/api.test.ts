@@ -735,4 +735,117 @@ describe('Sakura Japanese Backend Integration Tests (Real MySQL)', () => {
     expect(passPrompt.body.data.score).toBeGreaterThanOrEqual(80);
     expect(passPrompt.body.data.promptContext?.id).toBe(samplePrompt.id);
   });
+
+  it('Data Quality & AI Example Grounding: excludes affixes and guarantees target word appears in every AI example', async () => {
+    const authHeader = { Authorization: `Bearer ${adminToken}` };
+
+    // 1. Compatible vocabulary for wa-desu (N1はN2です) must NOT include affixes like ～語 or ～円 or ';' readings
+    const gList = await request(app).get('/api/grammar?search=N1はN2です');
+    expect(gList.status).toBe(200);
+    const waDesu = gList.body.items.find((g: { slug: string }) => g.slug === 'wa-desu');
+    expect(waDesu).toBeTruthy();
+
+    const compat = await request(app).get(`/api/grammar/${waDesu.id}/compatible-vocabulary?limit=200`);
+    expect(compat.status).toBe(200);
+    for (const item of compat.body.items as Array<{ vocabulary: { kanji: string | null; hiragana: string } }>) {
+      const txt = `${item.vocabulary.kanji ?? ''} ${item.vocabulary.hiragana}`;
+      expect(txt).not.toMatch(/^[~～〜\-・…(（]|[~～〜…\-]$|[;；]/);
+      expect(item.vocabulary.hiragana).not.toMatch(/^[~～〜]|;|；/);
+      expect(item.vocabulary.kanji ?? '').not.toMatch(/^[~～〜]/);
+    }
+
+    // 2. Generating AI example for 映画 (noun_thing) + wa-desu MUST contain 映画です in EVERY example (not unrelated 会社員!)
+    const eigaSearch = await request(app).get('/api/vocabulary?search=映画&limit=5');
+    const eiga = eigaSearch.body.items.find((v: { kanji: string | null }) => v.kanji === '映画');
+    expect(eiga).toBeTruthy();
+
+    const aiEiga = await request(app)
+      .post('/api/ai/generate-example')
+      .set(authHeader)
+      .send({ grammarId: waDesu.id, vocabularyId: eiga.id, jlptCode: 'N5' });
+    expect(aiEiga.status).toBe(200);
+    expect(aiEiga.body.data.targetSegmentJa).toBe('映画です');
+    expect(aiEiga.body.data.examples.length).toBeGreaterThanOrEqual(1);
+    expect(aiEiga.body.data.verificationSummary.allMatchTargetWord).toBe(true);
+    for (const ex of aiEiga.body.data.examples as Array<{ sentenceJa: string; containsTargetWord: boolean; meaningVi: string }>) {
+      expect(ex.sentenceJa).toContain('映画です');
+      expect(ex.containsTargetWord).toBe(true);
+      expect(ex.meaningVi).not.toContain('N1 là N2');
+    }
+
+    // 3. Rejects dirty affix entry (e.g. ～語, id 703) cleanly on AI generate-example
+    const dirtyVocabRes = await request(app).get('/api/vocabulary?search=～語&limit=5');
+    const dirtyWord = dirtyVocabRes.body.items?.find((v: { kanji: string | null }) => v.kanji === '～語');
+    if (dirtyWord) {
+      const rejectRes = await request(app)
+        .post('/api/ai/generate-example')
+        .set(authHeader)
+        .send({ grammarId: waDesu.id, vocabularyId: dirtyWord.id, jlptCode: 'N5' });
+      expect(rejectRes.status).toBe(400);
+    }
+
+    // 4. Conjugation drills also exclude dirty entries
+    const drillRes = await request(app).get('/api/conjugation/drill?wordType=noun_common&targetForm=noun_no&limit=20');
+    expect(drillRes.status).toBe(200);
+    for (const d of drillRes.body.drills as Array<{ kanji: string | null; hiragana: string }>) {
+      expect(d.hiragana).not.toMatch(/^[~～〜]|;|；/);
+      expect(d.kanji ?? '').not.toMatch(/^[~～〜]/);
+    }
+  });
+
+  it('Japanese Language Reasoning Engine APIs: all 6 endpoints + mandatory cases A–E + persisted history', async () => {
+    const authHeader = { Authorization: `Bearer ${adminToken}` };
+
+    // Case A: 手袋が行った。 (saved to reasoning_analyses history)
+    const a = await request(app)
+      .post('/api/ai/analyze-sentence')
+      .set(authHeader)
+      .send({ sentence: '手袋が行った。', jlptTarget: 'N4' });
+    expect(a.status).toBe(200);
+    expect(a.body.data.verdict).toBe('SEMANTIC_ERROR');
+    expect(a.body.data.suggestedCorrections.map((s: { sentenceJa: string }) => s.sentenceJa)).toContain('手袋をなくした。');
+    expect(a.body.data.dataProvenance.dictionaryTokens).toBeGreaterThanOrEqual(1);
+
+    // Case B: 箱ないまで、買います。 via /check-grammar & /suggest-correction
+    const bGram = await request(app)
+      .post('/api/ai/check-grammar')
+      .send({ sentence: '箱ないまで、買います。' });
+    expect(bGram.status).toBe(200);
+    expect(bGram.body.data.verdict).toBe('GRAMMAR_ERROR');
+
+    const bFix = await request(app)
+      .post('/api/ai/suggest-correction')
+      .send({ sentence: '箱ないまで、買います。' });
+    expect(bFix.status).toBe(200);
+    expect(bFix.body.data.suggestedCorrections[0].sentenceJa).toBe('箱がなくなったら、買います。');
+
+    // Case D & E via /check-semantics
+    const dSem = await request(app)
+      .post('/api/ai/check-semantics')
+      .send({ sentence: '船が行った。' });
+    expect(dSem.status).toBe(200);
+    expect(dSem.body.data.verdict).toBe('CORRECT');
+
+    const eSem = await request(app)
+      .post('/api/ai/check-semantics')
+      .send({ sentence: '時計が進んだ。' });
+    expect(eSem.status).toBe(200);
+    expect(eSem.body.data.verdict).toBe('CORRECT');
+    expect(eSem.body.data.semantics.matchedIdioms.length).toBeGreaterThanOrEqual(1);
+
+    // /generate-exercises
+    const ex = await request(app)
+      .post('/api/ai/generate-exercises')
+      .send({ sentence: '日本語を勉強したあとで、寝ます。' });
+    expect(ex.status).toBe(200);
+    expect(ex.body.data.verdict).toBe('CORRECT');
+    expect(ex.body.data.exercises.length).toBeGreaterThanOrEqual(1);
+
+    // /analysis-history returns persisted row
+    const hist = await request(app)
+      .get('/api/ai/analysis-history?limit=10')
+      .set(authHeader);
+    expect(hist.status).toBe(200);
+    expect(hist.body.history.some((h: { inputSentence: string }) => h.inputSentence === '手袋が行った。')).toBe(true);
+  });
 });

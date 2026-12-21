@@ -170,16 +170,19 @@ export function isWebSpeechRecognitionSupported(): boolean {
 }
 
 /**
- * Starts real Japanese speech recognition (ja-JP) on supported Web browsers.
- * On platforms without built-in web SpeechRecognition, triggers onUnsupported so UI can show microphone guidance / input.
+ * Starts real speech recognition (ja-JP or vi-VN) on supported Web browsers.
+ * On platforms without built-in web SpeechRecognition, triggers onError with helpful guidance.
  */
-export function startJapaneseSpeechRecognition(callbacks: {
-  onResult: (transcript: string, isFinal: boolean) => void;
-  onError: (msg: string) => void;
-  onEnd: () => void;
-}): SpeechRecognitionHandle | null {
+export function startSpeechRecognition(
+  callbacks: {
+    onResult: (transcript: string, isFinal: boolean) => void;
+    onError: (msg: string) => void;
+    onEnd: () => void;
+  },
+  lang: 'ja-JP' | 'vi-VN' = 'ja-JP'
+): SpeechRecognitionHandle | null {
   if (!isWebSpeechRecognitionSupported()) {
-    callbacks.onError('Trình duyệt/thiết bị này chưa bật SpeechRecognition trực tiếp. Bạn có thể đọc to rồi nhập lại âm nghe được để hệ thống chấm điểm phát âm!');
+    callbacks.onError('Trình duyệt/thiết bị này chưa bật SpeechRecognition trực tiếp. Hãy dùng Chrome/Edge Web hoặc micro trên bàn phím điện thoại!');
     callbacks.onEnd();
     return null;
   }
@@ -196,7 +199,7 @@ export function startJapaneseSpeechRecognition(callbacks: {
   }>;
   const Ctor = w.SpeechRecognition || w.webkitSpeechRecognition;
   const recog = new Ctor!();
-  recog.lang = 'ja-JP';
+  recog.lang = lang;
   recog.interimResults = true;
   recog.continuous = false;
 
@@ -236,4 +239,12 @@ export function startJapaneseSpeechRecognition(callbacks: {
       }
     },
   };
+}
+
+export function startJapaneseSpeechRecognition(callbacks: {
+  onResult: (transcript: string, isFinal: boolean) => void;
+  onError: (msg: string) => void;
+  onEnd: () => void;
+}): SpeechRecognitionHandle | null {
+  return startSpeechRecognition(callbacks, 'ja-JP');
 }

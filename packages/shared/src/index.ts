@@ -5,4 +5,6 @@ export * from './engines/conjugation.js';
 export * from './engines/grammarCompatibility.js';
 export * from './engines/kanjiStrokeValidator.js';
 export * from './engines/srs.js';
+export * from './engines/reasoning/index.js';
+export * from './engines/smartLearning/index.js';
 export * from './admin/resources.js';

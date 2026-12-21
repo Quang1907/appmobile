@@ -2,11 +2,16 @@ import {
   calculateReviewPriority,
   createInitialSrsState,
   updateSrsCard,
+  type CompetencyDimension,
+  type JlptCode,
+  type LearningModuleType,
+  type ReviewModeType,
   type ReviewQuality,
   type SkillDomain,
 } from '@sakura/shared';
 import { executeSql, queryOne } from '../db/pool.js';
 import { socketHub } from '../ws/socketServer.js';
+import { recordSmartLearningEvent } from './smartLearningService.js';
 
 export async function awardXpAndStreak(userId: number, xpEarned: number) {
   const user = await queryOne(
@@ -38,9 +43,20 @@ export async function recordSkillAttempt(params: {
   skillDomain: SkillDomain;
   itemId?: number | null;
   jlptLevelId?: number | null;
+  jlptCode?: JlptCode | null;
   isCorrect: boolean;
   quality?: ReviewQuality;
   durationSeconds?: number;
+  responseTimeMs?: number;
+  hintsUsed?: number;
+  competency?: CompetencyDimension | null;
+  moduleType?: LearningModuleType;
+  reviewMode?: ReviewModeType;
+  userAnswer?: string | null;
+  expectedAnswer?: string | null;
+  promptJa?: string | null;
+  isNewContext?: boolean;
+  clientEventId?: string | null;
   activityType: string;
   metadata?: Record<string, unknown>;
 }) {
@@ -260,5 +276,44 @@ export async function recordSkillAttempt(params: {
 
   await awardXpAndStreak(userId, xpEarned);
 
-  return { xpEarned, srs: srsResult };
+  // 4. Unified feed into Smart Learning Center (FSRS knowledge states + AI error detection & clustering)
+  let smartTracking = null;
+  try {
+    const inferredModule: LearningModuleType =
+      params.moduleType ??
+      (skillDomain === 'conjugation'
+        ? 'verb_conjugation'
+        : skillDomain === 'sentence'
+          ? 'sentence_building'
+          : (skillDomain as LearningModuleType));
+
+    smartTracking = await recordSmartLearningEvent({
+      userId,
+      clientEventId: params.clientEventId ?? null,
+      moduleType: inferredModule,
+      skillDomain,
+      competency: params.competency ?? null,
+      knowledgeId: itemId ?? null,
+      jlptCode: params.jlptCode ?? null,
+      activityType,
+      eventKind: activityType === 'srs_review' ? 'review' : 'practice',
+      durationMs: params.responseTimeMs ?? durationSeconds * 1000,
+      userAnswer: params.userAnswer ?? (typeof metadata.userAnswer === 'string' ? metadata.userAnswer : null),
+      expectedAnswer:
+        params.expectedAnswer ?? (typeof metadata.expectedAnswer === 'string' ? metadata.expectedAnswer : null),
+      promptJa: params.promptJa ?? (typeof metadata.promptJa === 'string' ? metadata.promptJa : null),
+      isCorrect,
+      quality,
+      hintsUsed: params.hintsUsed ?? Number(metadata.hintsUsed ?? 0),
+      reviewMode: params.reviewMode ?? 'recall',
+      isNewContext: params.isNewContext ?? false,
+      aiFeedbackVi: typeof metadata.feedbackVi === 'string' ? metadata.feedbackVi : null,
+      mistakeType: typeof metadata.mistakeType === 'string' ? metadata.mistakeType : null,
+      metadata,
+    });
+  } catch {
+    // Non-blocking: never break legacy exercise flow if smart tracking fails
+  }
+
+  return { xpEarned, srs: srsResult, smartTracking };
 }

@@ -5,6 +5,7 @@ import mysql from 'mysql2/promise';
 import { env } from '../config/env.js';
 import { enrichVocabularyTopics } from './classifyTopics.js';
 import { seedAdminManagedDefaults } from './seedDefaults.js';
+import { seedReasoningDefaults } from './seedReasoning.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -28,6 +29,7 @@ async function runMigrations() {
     await conn.query(`USE \`${env.DB_NAME}\`;`);
     await conn.query(sql);
     await seedAdminManagedDefaults(conn);
+    await seedReasoningDefaults(conn);
     const topicRes = await enrichVocabularyTopics(conn);
     console.log(
       `✅ MySQL schema & admin-managed defaults migrated cleanly into database "${env.DB_NAME}"${

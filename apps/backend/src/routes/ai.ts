@@ -1,15 +1,24 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { queryRows } from '../db/pool.js';
-import { requireAuth } from '../middleware/auth.js';
+import { optionalAuth, requireAuth } from '../middleware/auth.js';
 import { aiRateLimiter } from '../middleware/security.js';
 import {
   generateGroundedGrammarExamples,
   getUserAiQuota,
   runAiTeacherAssistant,
 } from '../services/aiService.js';
+import { getUserReasoningHistory, runFullReasoningAnalysis } from '../services/reasoningService.js';
 
 export const aiRouter = Router();
+
+const ReasoningInputSchema = z.object({
+  sentence: z.string().min(1).max(600),
+  previousSentence: z.string().max(600).optional().nullable(),
+  nextSentence: z.string().max(600).optional().nullable(),
+  situation: z.string().max(300).optional().nullable(),
+  jlptTarget: z.enum(['N5', 'N4', 'N3', 'N2', 'N1']).optional(),
+});
 
 aiRouter.get('/quota', requireAuth, async (req, res, next) => {
   try {
@@ -125,6 +134,110 @@ aiRouter.get('/history', requireAuth, async (req, res, next) => {
       [req.user!.id]
     );
     res.json({ history: rows });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ============================================================================
+// SAKURA AI SEMANTIC REASONING ENGINE (6-Engine 12-Step Pipeline)
+// ============================================================================
+aiRouter.post('/analyze-sentence', optionalAuth, aiRateLimiter, async (req, res, next) => {
+  try {
+    const body = ReasoningInputSchema.parse(req.body);
+    const data = await runFullReasoningAnalysis(body, {
+      userId: req.user?.id ?? null,
+      persist: Boolean(req.user?.id),
+    });
+    res.json({ data });
+  } catch (err) {
+    next(err);
+  }
+});
+
+aiRouter.post('/check-grammar', optionalAuth, aiRateLimiter, async (req, res, next) => {
+  try {
+    const body = ReasoningInputSchema.parse(req.body);
+    const full = await runFullReasoningAnalysis(body, { userId: req.user?.id ?? null, persist: false });
+    res.json({
+      data: {
+        originalSentence: full.originalSentence,
+        verdict: full.verdict,
+        score: full.scores.grammar,
+        grammar: full.grammar,
+        tokens: full.tokens,
+        explanationVi: full.explanationVi,
+        processingTimeMs: full.processingTimeMs,
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+aiRouter.post('/check-semantics', optionalAuth, aiRateLimiter, async (req, res, next) => {
+  try {
+    const body = ReasoningInputSchema.parse(req.body);
+    const full = await runFullReasoningAnalysis(body, { userId: req.user?.id ?? null, persist: false });
+    res.json({
+      data: {
+        originalSentence: full.originalSentence,
+        verdict: full.verdict,
+        score: full.scores.semantic,
+        semantics: full.semantics,
+        context: full.context,
+        naturalness: full.naturalness,
+        processingTimeMs: full.processingTimeMs,
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+aiRouter.post('/suggest-correction', optionalAuth, aiRateLimiter, async (req, res, next) => {
+  try {
+    const body = ReasoningInputSchema.parse(req.body);
+    const full = await runFullReasoningAnalysis(body, { userId: req.user?.id ?? null, persist: false });
+    res.json({
+      data: {
+        originalSentence: full.originalSentence,
+        verdict: full.verdict,
+        verdictLabelVi: full.verdictLabelVi,
+        suggestedCorrections: full.suggestedCorrections,
+        comparisonVi: full.comparisonVi,
+        explanationVi: full.explanationVi,
+        processingTimeMs: full.processingTimeMs,
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+aiRouter.post('/generate-exercises', optionalAuth, aiRateLimiter, async (req, res, next) => {
+  try {
+    const body = ReasoningInputSchema.parse(req.body);
+    const full = await runFullReasoningAnalysis(body, { userId: req.user?.id ?? null, persist: false });
+    res.json({
+      data: {
+        originalSentence: full.originalSentence,
+        verdict: full.verdict,
+        exercises: full.exercises,
+        similarExamples: full.similarExamples,
+        processingTimeMs: full.processingTimeMs,
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+aiRouter.get('/analysis-history', requireAuth, async (req, res, next) => {
+  try {
+    const lim = parseInt(String(req.query.limit ?? '25'), 10) || 25;
+    const history = await getUserReasoningHistory(req.user!.id, lim);
+    res.json({ history });
   } catch (err) {
     next(err);
   }

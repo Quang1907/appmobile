@@ -100,10 +100,29 @@ async function loadVocabPool(filters?: {
   vocabularyId?: number;
   wordTypeCodes?: string[];
   compatibilityRules?: Array<{ wordTypeCode: string; requiredTag?: string | null }>;
+  excludeAffixes?: boolean;
   limit?: number;
 }): Promise<VocabularyItem[]> {
   const conds: string[] = ['v.is_official = 1'];
   const params: unknown[] = [];
+
+  if (filters?.excludeAffixes) {
+    conds.push(
+      `v.hiragana NOT LIKE '~%' AND v.hiragana NOT LIKE '～%' AND v.hiragana NOT LIKE '〜%'
+       AND v.hiragana NOT LIKE '%~' AND v.hiragana NOT LIKE '%～' AND v.hiragana NOT LIKE '%〜'
+       AND v.hiragana NOT LIKE '-%' AND v.hiragana NOT LIKE '%-'
+       AND v.hiragana NOT LIKE '(%' AND v.hiragana NOT LIKE '（%'
+       AND v.hiragana NOT LIKE '・%' AND v.hiragana NOT LIKE '…%' AND v.hiragana NOT LIKE '%…'
+       AND v.hiragana NOT LIKE '%;%' AND v.hiragana NOT LIKE '%；%'
+       AND (v.kanji IS NULL OR (
+         v.kanji NOT LIKE '~%' AND v.kanji NOT LIKE '～%' AND v.kanji NOT LIKE '〜%'
+         AND v.kanji NOT LIKE '%~' AND v.kanji NOT LIKE '%～' AND v.kanji NOT LIKE '%〜'
+         AND v.kanji NOT LIKE '-%' AND v.kanji NOT LIKE '%-'
+         AND v.kanji NOT LIKE '(%' AND v.kanji NOT LIKE '（%'
+         AND v.kanji NOT LIKE '…%' AND v.kanji NOT LIKE '%…'
+       ))`
+    );
+  }
 
   if (filters?.vocabularyId) {
     conds.push('v.id = ?');
@@ -372,6 +391,7 @@ grammarRouter.get('/:id/compatible-vocabulary', async (req, res, next) => {
         wordTypeCode: r.wordTypeCode,
         requiredTag: r.requiredTag,
       })),
+      excludeAffixes: true,
       limit: 2500,
     });
     const compatibleAll = filterCompatibleVocabulary(grammar, pool);
@@ -406,12 +426,17 @@ grammarRouter.get('/:id/compatible-vocabulary', async (req, res, next) => {
   }
 });
 
-const CheckExerciseSchema = z.object({
-  vocabularyId: z.number().int().positive(),
-  userConjugatedInput: z.string().min(1, 'Vui lòng nhập dạng chia thể.'),
-  userFullSentence: z.string().optional(),
-  responseTimeMs: z.number().int().min(0).optional().default(0),
-});
+const CheckExerciseSchema = z
+  .object({
+    vocabularyId: z.number().int().positive(),
+    userConjugatedInput: z.string().optional().default(''),
+    userFullSentence: z.string().optional(),
+    responseTimeMs: z.number().int().min(0).optional().default(0),
+  })
+  .refine(
+    (data) => data.userConjugatedInput.trim().length > 0 || (data.userFullSentence?.trim().length ?? 0) > 0,
+    { message: 'Vui lòng nhập cụm ngữ pháp hoặc tự đặt câu hoàn chỉnh.' }
+  );
 
 /**
  * CORE SAKURA JAPANESE EXERCISE CHECKER:

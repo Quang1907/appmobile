@@ -320,12 +320,30 @@ sentencesRouter.post('/check-order', optionalAuth, async (req, res, next) => {
   }
 });
 
+function parseJsonStringArray(val: unknown): string[] {
+  if (Array.isArray(val)) return val.map(String);
+  if (typeof val === 'string') {
+    try {
+      const parsed = JSON.parse(val);
+      if (Array.isArray(parsed)) return parsed.map(String);
+    } catch {
+      return [];
+    }
+  }
+  return [];
+}
+
 sentencesRouter.get('/reading-passages', async (req, res, next) => {
   try {
     const jlpt =
       typeof req.query.jlpt === 'string' && ['N5', 'N4', 'N3', 'N2', 'N1'].includes(req.query.jlpt.toUpperCase())
         ? req.query.jlpt.toUpperCase()
         : null;
+    const lessonId =
+      typeof req.query.lessonId === 'string' && /^\d+$/.test(req.query.lessonId)
+        ? Number(req.query.lessonId)
+        : null;
+    const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
 
     const params: unknown[] = [];
     const conds: string[] = ['rp.is_official = 1'];
@@ -333,60 +351,82 @@ sentencesRouter.get('/reading-passages', async (req, res, next) => {
       conds.push('jl.code = ?');
       params.push(jlpt);
     }
+    if (lessonId) {
+      conds.push('rp.lesson_id = ?');
+      params.push(lessonId);
+    }
+    if (search) {
+      const like = `%${search}%`;
+      conds.push('(rp.title_ja LIKE ? OR rp.title_vi LIKE ? OR rp.text_ja LIKE ? OR rp.translation_vi LIKE ?)');
+      params.push(like, like, like, like);
+    }
 
     const rows = await queryRows(
-      `SELECT rp.id, rp.slug, jl.code AS jlpt_code, rp.title_ja, rp.title_vi,
-              rp.text_ja, rp.reading_kana, rp.translation_vi
+      `SELECT rp.id, rp.slug, jl.code AS jlpt_code, rp.lesson_id,
+              ls.code AS lesson_code, ls.lesson_number, ls.title_vi AS lesson_title_vi,
+              rp.title_ja, rp.title_vi, rp.text_ja, rp.reading_kana, rp.translation_vi
        FROM reading_passages rp
        JOIN jlpt_levels jl ON jl.id = rp.jlpt_level_id
+       LEFT JOIN lessons ls ON ls.id = rp.lesson_id
        WHERE ${conds.join(' AND ')}
-       ORDER BY jl.sort_order ASC, rp.sort_order ASC, rp.id ASC`,
+       ORDER BY jl.sort_order ASC, COALESCE(ls.lesson_number, 999) ASC, rp.sort_order ASC, rp.id ASC`,
       params
     );
 
-    const passages = await Promise.all(
-      rows.map(async (p) => {
-        const qRows = await queryRows(
-          `SELECT id, question_order, question_vi, options_json, correct_index, explanation_vi
-           FROM reading_passage_questions
-           WHERE passage_id = ?
-           ORDER BY question_order ASC, id ASC`,
-          [p.id]
-        );
-        return {
-          id: Number(p.id),
-          slug: String(p.slug),
-          jlptCode: String(p.jlpt_code),
-          titleJa: String(p.title_ja),
-          titleVi: String(p.title_vi),
-          textJa: String(p.text_ja),
-          readingKana: String(p.reading_kana),
-          translationVi: String(p.translation_vi),
-          questions: qRows.map((q) => {
-            let options: string[] = [];
-            if (Array.isArray(q.options_json)) {
-              options = q.options_json.map(String);
-            } else if (typeof q.options_json === 'string') {
-              try {
-                const parsed = JSON.parse(q.options_json);
-                if (Array.isArray(parsed)) options = parsed.map(String);
-              } catch {
-                options = [];
-              }
-            }
-            return {
-              id: Number(q.id),
-              questionVi: String(q.question_vi),
-              options,
-              correctIndex: Number(q.correct_index),
-              explanationVi: String(q.explanation_vi),
-            };
-          }),
-        };
-      })
-    );
+    const passageIds = rows.map((p) => Number(p.id));
+    const questionsByPassage = new Map<number, Array<Record<string, unknown>>>();
+    if (passageIds.length > 0) {
+      const allQRows = await queryRows(
+        `SELECT id, passage_id, question_order, question_ja, question_kana, question_vi,
+                options_ja_json, options_kana_json, options_json, correct_index, explanation_vi
+         FROM reading_passage_questions
+         WHERE passage_id IN (${passageIds.map(() => '?').join(',')})
+         ORDER BY passage_id ASC, question_order ASC, id ASC`,
+        passageIds
+      );
+      for (const q of allQRows) {
+        const pid = Number(q.passage_id);
+        const list = questionsByPassage.get(pid) ?? [];
+        const optionsVi = parseJsonStringArray(q.options_json);
+        const optionsJa = parseJsonStringArray(q.options_ja_json);
+        const optionsKana = parseJsonStringArray(q.options_kana_json);
+        list.push({
+          id: Number(q.id),
+          questionOrder: Number(q.question_order),
+          questionJa: q.question_ja ? String(q.question_ja) : String(q.question_vi),
+          questionKana: q.question_kana ? String(q.question_kana) : null,
+          questionVi: String(q.question_vi),
+          optionsJa: optionsJa.length > 0 ? optionsJa : optionsVi,
+          optionsKana,
+          optionsVi,
+          options: optionsJa.length > 0 ? optionsJa : optionsVi,
+          correctIndex: Number(q.correct_index),
+          explanationVi: String(q.explanation_vi),
+        });
+        questionsByPassage.set(pid, list);
+      }
+    }
 
-    res.json({ passages });
+    const passages = rows.map((p) => {
+      const pid = Number(p.id);
+      return {
+        id: pid,
+        slug: String(p.slug),
+        jlptCode: String(p.jlpt_code),
+        lessonId: p.lesson_id ? Number(p.lesson_id) : null,
+        lessonCode: p.lesson_code ? String(p.lesson_code) : null,
+        lessonNumber: p.lesson_number ? Number(p.lesson_number) : null,
+        lessonTitleVi: p.lesson_title_vi ? String(p.lesson_title_vi) : null,
+        titleJa: String(p.title_ja),
+        titleVi: String(p.title_vi),
+        textJa: String(p.text_ja),
+        readingKana: String(p.reading_kana),
+        translationVi: String(p.translation_vi),
+        questions: questionsByPassage.get(pid) ?? [],
+      };
+    });
+
+    res.json({ total: passages.length, passages });
   } catch (err) {
     next(err);
   }

@@ -1,6 +1,7 @@
 import {
   conjugateWord,
   getFormMetadata,
+  isLearnableExerciseWord,
   kanaToRomaji,
   type ConjugationFormCode,
   type JlptCode,
@@ -12,9 +13,10 @@ import { executeSql, queryOne, queryRows } from '../db/pool.js';
 import {
   classifyGrammar,
   cleanMeaningVi,
-  composeGroundedExample,
+  composeGroundedExamples,
   getWordKind,
   VERB_FRAMES,
+  verifyExampleMatchesTarget,
 } from './exampleComposer.js';
 
 export interface AiQuotaInfo {
@@ -162,20 +164,32 @@ async function callExternalLlm(systemPrompt: string, userPrompt: string): Promis
   return null;
 }
 
+export interface GeneratedExampleItem {
+  sentenceJa: string;
+  readingKana: string;
+  romaji: string;
+  meaningVi: string;
+  naturalnessNoteVi: string;
+  containsTargetWord: boolean;
+  matchedTargetSegment: string;
+  breakdown: Array<{ part: string; explanationVi: string }>;
+}
+
 export interface GeneratedExampleResponse {
   isOfficial: false;
   provider: string;
   grammarTitleJa: string;
   vocabularyDisplay: string;
+  targetSegmentJa: string;
+  targetSegmentKana: string;
   jlptCode: JlptCode;
-  examples: Array<{
-    sentenceJa: string;
-    readingKana: string;
-    romaji: string;
-    meaningVi: string;
-    naturalnessNoteVi: string;
-    breakdown: Array<{ part: string; explanationVi: string }>;
-  }>;
+  examples: GeneratedExampleItem[];
+  referenceExamples: GeneratedExampleItem[];
+  verificationSummary: {
+    totalExamples: number;
+    allMatchTargetWord: boolean;
+    referenceCount: number;
+  };
   conjugationSummaryVi: string;
 }
 
@@ -218,16 +232,48 @@ export async function generateGroundedGrammarExamples(params: {
     throw err;
   }
 
-  const rules = await queryRows(
-    `SELECT gc.*, wt.code AS word_type_code, vg.code AS verb_group_code
-     FROM grammar_compatibility gc
-     JOIN word_types wt ON wt.id = gc.word_type_id
-     LEFT JOIN verb_groups vg ON vg.id = gc.verb_group_id
-     WHERE gc.grammar_id = ? AND wt.code = ?`,
-    [params.grammarId, vocab.word_type_code]
-  );
+  const rawHiragana = String(vocab.hiragana).trim();
+  const rawKanji = vocab.kanji ? String(vocab.kanji).trim() : null;
+  const AFFIX_RE = /^[~～〜\-・…(（]|[~～〜…\-]$|(\.\.\.|…)/;
+  if (!rawHiragana || AFFIX_RE.test(rawHiragana) || (rawKanji && AFFIX_RE.test(rawKanji))) {
+    const err = new Error(
+      `Mục từ "${rawKanji || rawHiragana}" là tiền tố/hậu tố hoặc ký hiệu giữ chỗ trong từ điển nên không phù hợp để tạo ví dụ chia thể. Hãy chọn một từ đơn độc lập!`
+    );
+    (err as { status?: number }).status = 400;
+    throw err;
+  }
 
-  const rule = rules[0];
+  // If a dictionary entry stores alternate readings separated by ";" (e.g. "いく; ゆく"),
+  // normalize to its primary reading so direct dictionary navigation still generates clean examples.
+  const primaryHiragana = rawHiragana.split(/[;；]/)[0]!.trim();
+  if (!primaryHiragana || !isLearnableExerciseWord({ kanji: rawKanji, hiragana: primaryHiragana })) {
+    const err = new Error(
+      `Mục từ "${rawKanji || rawHiragana}" không có cách đọc đơn hợp lệ để chia thể.`
+    );
+    (err as { status?: number }).status = 400;
+    throw err;
+  }
+
+  const [rules, tagRows] = await Promise.all([
+    queryRows(
+      `SELECT gc.*, wt.code AS word_type_code, vg.code AS verb_group_code
+       FROM grammar_compatibility gc
+       JOIN word_types wt ON wt.id = gc.word_type_id
+       LEFT JOIN verb_groups vg ON vg.id = gc.verb_group_id
+       WHERE gc.grammar_id = ? AND wt.code = ?`,
+      [params.grammarId, vocab.word_type_code]
+    ),
+    queryRows('SELECT tag FROM vocabulary_tags WHERE vocabulary_id = ?', [params.vocabularyId]),
+  ]);
+
+  const vocabTags = new Set(tagRows.map((t) => String(t.tag)));
+  const rule = rules.find((r) => {
+    if (r.verb_group_code && r.verb_group_code !== vocab.verb_group_code) return false;
+    if (r.required_tag && !vocabTags.has(String(r.required_tag))) return false;
+    if (r.excluded_tag && vocabTags.has(String(r.excluded_tag))) return false;
+    return true;
+  });
+
   if (!rule) {
     const err = new Error(`Từ "${vocab.kanji || vocab.hiragana}" (${vocab.word_type_name_vi}) không tương thích với mẫu ngữ pháp "${grammar.title_ja}".`);
     (err as { status?: number }).status = 400;
@@ -238,8 +284,8 @@ export async function generateGroundedGrammarExamples(params: {
   const conj = conjugateWord(
     {
       id: Number(vocab.id),
-      kanji: vocab.kanji,
-      hiragana: String(vocab.hiragana),
+      kanji: rawKanji,
+      hiragana: primaryHiragana,
       wordTypeCode: vocab.word_type_code as WordTypeCode,
       verbGroupCode: (vocab.verb_group_code as VerbGroupCode) ?? null,
     },
@@ -250,19 +296,28 @@ export async function generateGroundedGrammarExamples(params: {
   const segmentKana = `${rule.prefix_ja ?? ''}${conj.conjugatedKana}${rule.suffix_kana ?? ''}`;
   const targetJlpt = (params.jlptCode ?? grammar.jlpt_code) as JlptCode;
   const formMeta = getFormMetadata(reqForm);
-  const vocabDisp = vocab.kanji ? `${vocab.kanji} (${vocab.hiragana})` : String(vocab.hiragana);
+  const vocabDisp = rawKanji ? `${rawKanji} (${primaryHiragana})` : primaryHiragana;
   const isSentenceEnd = rule.following_clause_type === 'sentence_end';
 
-  // 1. Search authentic MySQL corpus for sentences that ALREADY contain this exact segment or grammar
+  const targetVerifySpec = {
+    segmentJa,
+    segmentKana,
+    conjugatedKanji: conj.conjugatedKanji,
+    conjugatedKana: conj.conjugatedKana,
+    baseKanji: rawKanji,
+    baseKana: primaryHiragana,
+  };
+
+  // 1. Search authentic MySQL corpus for sentences containing THIS exact word/segment + grammar references
   const [exactCorpusRows, grammarCorpusRows, writingPromptRows] = await Promise.all([
     queryRows(
       `SELECT s.id, s.text_ja, s.reading_kana, s.romaji, s.meaning_vi
        FROM sentences s
        WHERE s.is_official = 1
          AND (s.text_ja LIKE ? OR (s.grammar_id = ? AND s.text_ja LIKE ?))
-       ORDER BY (s.grammar_id = ?) DESC, CHAR_LENGTH(s.text_ja) ASC
-       LIMIT 2`,
-      [`%${segmentJa}%`, params.grammarId, `%${conj.conjugatedKanji}%`, params.grammarId]
+       ORDER BY (s.text_ja LIKE ?) DESC, (s.grammar_id = ?) DESC, CHAR_LENGTH(s.text_ja) ASC
+       LIMIT 3`,
+      [`%${segmentJa}%`, params.grammarId, `%${conj.conjugatedKanji}%`, `%${segmentJa}%`, params.grammarId]
     ),
     queryRows(
       `SELECT s.id, s.text_ja, s.reading_kana, s.romaji, s.meaning_vi
@@ -282,16 +337,32 @@ export async function generateGroundedGrammarExamples(params: {
     ),
   ]);
 
-  const builtExamples: GeneratedExampleResponse['examples'] = [];
+  const builtExamples: GeneratedExampleItem[] = [];
+  const referenceExamples: GeneratedExampleItem[] = [];
   const seenSentences = new Set<string>();
 
-  const pushUniqueExample = (ex: GeneratedExampleResponse['examples'][number]) => {
+  const pushTargetExample = (ex: Omit<GeneratedExampleItem, 'containsTargetWord' | 'matchedTargetSegment'>) => {
     if (!ex.sentenceJa || seenSentences.has(ex.sentenceJa)) return;
+    if (!verifyExampleMatchesTarget(ex, targetVerifySpec)) return;
     seenSentences.add(ex.sentenceJa);
-    builtExamples.push(ex);
+    builtExamples.push({
+      ...ex,
+      containsTargetWord: true,
+      matchedTargetSegment: segmentJa,
+    });
   };
 
-  // 2. First, try semantic grounded composer for the EXACT chosen vocabulary + grammar pair
+  const pushReferenceExample = (ex: Omit<GeneratedExampleItem, 'containsTargetWord' | 'matchedTargetSegment'>) => {
+    if (!ex.sentenceJa || seenSentences.has(ex.sentenceJa)) return;
+    seenSentences.add(ex.sentenceJa);
+    referenceExamples.push({
+      ...ex,
+      containsTargetWord: false,
+      matchedTargetSegment: String(grammar.title_ja),
+    });
+  };
+
+  // 2. First, compose up to 2 verified sentences strictly using the chosen vocabulary + grammar
   const category = classifyGrammar(
     String(grammar.slug ?? ''),
     String(grammar.title_ja ?? ''),
@@ -302,12 +373,14 @@ export async function generateGroundedGrammarExamples(params: {
   const frame = VERB_FRAMES[frameKey] ?? VERB_FRAMES[String(vocab.hiragana)] ?? null;
   const cleanVi = cleanMeaningVi(String(vocab.primary_meaning_vi));
 
-  const composed = composeGroundedExample({
+  const composedList = composeGroundedExamples({
     category,
     wordKind,
+    wordTypeCode: String(vocab.word_type_code),
     isSentenceEnd,
     segmentJa,
     segmentKana,
+    suffixJa: String(rule.suffix_ja ?? ''),
     frame,
     wordViPhrase: cleanVi,
     wordDisplay: vocabDisp,
@@ -318,25 +391,26 @@ export async function generateGroundedGrammarExamples(params: {
     grammarMeaningVi: String(grammar.meaning_vi),
   });
 
-  if (composed) {
-    pushUniqueExample({
-      sentenceJa: composed.sentenceJa,
-      readingKana: composed.readingKana,
-      romaji: kanaToRomaji(composed.readingKana),
-      meaningVi: composed.meaningVi,
-      naturalnessNoteVi: composed.naturalnessNoteVi,
-      breakdown: composed.breakdown,
+  for (const c of composedList) {
+    pushTargetExample({
+      sentenceJa: c.sentenceJa,
+      readingKana: c.readingKana,
+      romaji: kanaToRomaji(c.readingKana),
+      meaningVi: c.meaningVi,
+      naturalnessNoteVi: c.naturalnessNoteVi,
+      breakdown: c.breakdown,
     });
   }
 
-  // 3. Add exact corpus sentences that already contain segmentJa (100% authentic Japanese!)
+  // 3. Add authentic corpus sentences ONLY if they strictly match the chosen word + segment
   for (const row of exactCorpusRows) {
+    if (builtExamples.length >= 3) break;
     const sId = Number(row.id);
     const tokRows = await queryRows(
       'SELECT surface_ja, grammatical_role_vi FROM sentence_words WHERE sentence_id = ? ORDER BY token_order ASC',
       [sId]
     );
-    pushUniqueExample({
+    pushTargetExample({
       sentenceJa: String(row.text_ja),
       readingKana: String(row.reading_kana || row.text_ja),
       romaji: String(row.romaji || kanaToRomaji(String(row.reading_kana || row.text_ja))),
@@ -352,59 +426,53 @@ export async function generateGroundedGrammarExamples(params: {
     });
   }
 
-  // 4. Add authentic reference sentences from this grammar's official corpus / writing prompts so learner always gets >= 2 natural sentences
+  // 4. Separate corpus examples of the SAME grammar (with different words) into `referenceExamples`
+  //    so they are NEVER misrepresented as examples of the user's selected word!
   for (const row of grammarCorpusRows) {
-    if (builtExamples.length >= 2) break;
+    if (referenceExamples.length >= 2) break;
+    const textJa = String(row.text_ja);
+    if (seenSentences.has(textJa)) continue;
     const sId = Number(row.id);
     const tokRows = await queryRows(
       'SELECT surface_ja, grammatical_role_vi FROM sentence_words WHERE sentence_id = ? ORDER BY token_order ASC',
       [sId]
     );
-    pushUniqueExample({
-      sentenceJa: String(row.text_ja),
-      readingKana: String(row.reading_kana || row.text_ja),
-      romaji: String(row.romaji || kanaToRomaji(String(row.reading_kana || row.text_ja))),
+    const itemPayload = {
+      sentenceJa: textJa,
+      readingKana: String(row.reading_kana || textJa),
+      romaji: String(row.romaji || kanaToRomaji(String(row.reading_kana || textJa))),
       meaningVi: String(row.meaning_vi),
-      naturalnessNoteVi: `Câu chuẩn cùng mẫu ngữ pháp ${grammar.title_ja} (${targetJlpt}) để bạn đối chiếu cách dùng tự nhiên với cụm đã chia "${segmentJa}".`,
+      naturalnessNoteVi: `Câu tham khảo cùng mẫu ngữ pháp ${grammar.title_ja} (dùng từ vựng khác để đối chiếu cấu trúc).`,
       breakdown:
         tokRows.length > 0
           ? tokRows.map((t) => ({ part: String(t.surface_ja), explanationVi: String(t.grammatical_role_vi) }))
           : [{ part: String(grammar.title_ja), explanationVi: String(grammar.meaning_vi) }],
-    });
+    };
+    if (verifyExampleMatchesTarget(itemPayload, targetVerifySpec)) {
+      pushTargetExample(itemPayload);
+    } else {
+      pushReferenceExample(itemPayload);
+    }
   }
 
   for (const wp of writingPromptRows) {
-    if (builtExamples.length >= 2) break;
-    const kana = String(wp.model_answer_kana || wp.model_answer_ja);
-    pushUniqueExample({
-      sentenceJa: String(wp.model_answer_ja),
+    if (referenceExamples.length >= 2) break;
+    const textJa = String(wp.model_answer_ja);
+    if (seenSentences.has(textJa)) continue;
+    const kana = String(wp.model_answer_kana || textJa);
+    const itemPayload = {
+      sentenceJa: textJa,
       readingKana: kana,
       romaji: kanaToRomaji(kana),
       meaningVi: String(wp.model_answer_vi),
-      naturalnessNoteVi: `Câu mẫu luyện viết chuẩn cho mẫu ${grammar.title_ja} (${targetJlpt}) — đối chiếu khi tự đặt câu với "${segmentJa}".`,
-      breakdown: [
-        { part: segmentJa, explanationVi: `Cụm bạn vừa ghép: ${vocabDisp} → ${formMeta.nameVi} + ${grammar.title_ja}` },
-        { part: String(grammar.title_ja), explanationVi: String(grammar.meaning_vi) },
-      ],
-    });
-  }
-
-  // Absolute safety fallback if a brand-new custom Admin grammar has zero corpus rows and unknown category
-  if (builtExamples.length === 0) {
-    const safeSentence = `${frame?.argJa ?? ''}${segmentJa}。`;
-    const safeKana = `${frame?.argKana ?? ''}${segmentKana}。`;
-    pushUniqueExample({
-      sentenceJa: safeSentence,
-      readingKana: safeKana,
-      romaji: kanaToRomaji(safeKana),
-      meaningVi: `${grammar.meaning_vi}: ${frame?.vi ?? cleanVi}.`,
-      naturalnessNoteVi: `Cụm ngữ pháp đã chia chính xác "${segmentJa}". Hãy bổ sung thêm vế câu theo gợi ý: ${rule.following_clause_hint_vi}`,
-      breakdown: [
-        { part: vocabDisp, explanationVi: `${vocab.word_type_name_vi} — nghĩa: "${vocab.primary_meaning_vi}"` },
-        { part: `${conj.conjugatedKanji} (${conj.conjugatedKana})`, explanationVi: `${formMeta.nameVi} — ${conj.ruleExplanationVi}` },
-        ...(rule.suffix_ja ? [{ part: String(rule.suffix_ja), explanationVi: `Cấu trúc ngữ pháp ${grammar.title_ja}: ${grammar.meaning_vi}` }] : []),
-      ],
-    });
+      naturalnessNoteVi: `Câu mẫu luyện viết chuẩn cho mẫu ${grammar.title_ja} (${targetJlpt}) để đối chiếu cấu trúc.`,
+      breakdown: [{ part: String(grammar.title_ja), explanationVi: String(grammar.meaning_vi) }],
+    };
+    if (verifyExampleMatchesTarget(itemPayload, targetVerifySpec)) {
+      pushTargetExample(itemPayload);
+    } else {
+      pushReferenceExample(itemPayload);
+    }
   }
 
   let result: GeneratedExampleResponse = {
@@ -412,17 +480,25 @@ export async function generateGroundedGrammarExamples(params: {
     provider: 'sakura_linguistic_ai',
     grammarTitleJa: String(grammar.title_ja),
     vocabularyDisplay: vocabDisp,
+    targetSegmentJa: segmentJa,
+    targetSegmentKana: segmentKana,
     jlptCode: targetJlpt,
     conjugationSummaryVi: `${vocabDisp} (${vocab.word_type_name_vi}) → chia sang ${formMeta.nameVi}: ${conj.conjugatedKanji} (${conj.conjugatedKana}). ${conj.ruleExplanationVi} Ghép ngữ pháp thành: ${segmentJa}.`,
     examples: builtExamples,
+    referenceExamples,
+    verificationSummary: {
+      totalExamples: builtExamples.length,
+      allMatchTargetWord: builtExamples.every((e) => e.containsTargetWord),
+      referenceCount: referenceExamples.length,
+    },
   };
 
-  // If external LLM API key is configured on the backend, enrich with live LLM while grounding exact segmentJa!
+  // If external LLM API key is configured on the backend, enrich with live LLM while strictly verifying target word!
   const systemPrompt = `Bạn là giáo viên tiếng Nhật Sakura Sensei chuyên dạy cho người Việt.
 BẮT BUỘC tuân thủ quy tắc ngữ pháp và dạng chia thể chính xác sau, tuyệt đối KHÔNG tự bịa quy tắc:
 - Ngữ pháp: ${grammar.title_ja} (${grammar.meaning_vi})
 - Từ vựng: ${vocabDisp} (${vocab.word_type_name_vi}, nghĩa: ${vocab.primary_meaning_vi})
-- Cụm đã chia chuẩn xác BẮT BUỘC phải xuất hiện trong câu: "${segmentJa}" (đọc: "${segmentKana}")
+- Cụm đã chia chuẩn xác BẮT BUỘC phải xuất hiện NGUYÊN VẸN trong MỌI câu ví dụ: "${segmentJa}" (đọc: "${segmentKana}")
 - Trình độ mục tiêu: JLPT ${targetJlpt}
 Trả về JSON hợp lệ theo schema:
 { "examples": [{ "sentenceJa": "...", "readingKana": "...", "meaningVi": "...", "naturalnessNoteVi": "...", "breakdown": [{"part": "...", "explanationVi": "..."}] }] }`;
@@ -433,27 +509,37 @@ Trả về JSON hợp lệ theo schema:
   );
 
   let usedProvider = 'sakura_linguistic_ai';
-  let usedModel = 'sakura-rule-grounded-v1';
+  let usedModel = 'sakura-rule-grounded-v2';
   let tokensUsed = 0;
 
   if (llm) {
     try {
-      const parsed = JSON.parse(llm.text) as { examples?: GeneratedExampleResponse['examples'] };
-      if (parsed.examples && parsed.examples.length > 0 && parsed.examples.every((e) => e.sentenceJa.includes(segmentJa) || e.sentenceJa.includes(conj.conjugatedKanji))) {
+      const parsed = JSON.parse(llm.text) as { examples?: Array<Omit<GeneratedExampleItem, 'containsTargetWord' | 'matchedTargetSegment'>> };
+      const verifiedLlm = (parsed.examples ?? [])
+        .filter((e) => verifyExampleMatchesTarget(e, targetVerifySpec))
+        .map((ex): GeneratedExampleItem => ({
+          ...ex,
+          romaji: ex.romaji || kanaToRomaji(ex.readingKana || ex.sentenceJa),
+          containsTargetWord: true,
+          matchedTargetSegment: segmentJa,
+        }));
+      if (verifiedLlm.length > 0) {
         result = {
           ...result,
           provider: llm.provider,
-          examples: parsed.examples.map((ex) => ({
-            ...ex,
-            romaji: ex.romaji || kanaToRomaji(ex.readingKana || ex.sentenceJa),
-          })),
+          examples: verifiedLlm,
+          verificationSummary: {
+            totalExamples: verifiedLlm.length,
+            allMatchTargetWord: true,
+            referenceCount: referenceExamples.length,
+          },
         };
         usedProvider = llm.provider;
         usedModel = llm.model;
         tokensUsed = llm.tokens;
       }
     } catch {
-      // keep rule-grounded result
+      // keep strictly verified rule-grounded result
     }
   }
 

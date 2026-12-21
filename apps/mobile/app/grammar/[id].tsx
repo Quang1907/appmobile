@@ -14,6 +14,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { EntityCommentsSection } from '../../src/components/EntityCommentsSection';
 import { JlptBadge, PosBadge } from '../../src/components/PosBadge';
 import {
   SakuraButton,
@@ -25,6 +26,7 @@ import {
   SpeakButton,
 } from '../../src/components/SakuraPrimitives';
 import { apiRequest } from '../../src/services/api';
+import { sakuraAlert } from '../../src/store/useAlertStore';
 import { useAppStore } from '../../src/store/useAppStore';
 import { useSakuraTheme } from '../../src/theme/sakuraTheme';
 
@@ -45,7 +47,10 @@ interface CompatibleEntry {
   rule: {
     id: number;
     requiredConjugation: string;
+    prefixJa?: string;
     suffixJa: string;
+    suffixKana?: string;
+    followingClauseType?: string;
     transformationRuleVi: string;
     followingClauseHintVi: string;
   };
@@ -53,18 +58,24 @@ interface CompatibleEntry {
   expectedSegmentKanji: string;
 }
 
+interface AiExampleItem {
+  sentenceJa: string;
+  readingKana: string;
+  romaji: string;
+  meaningVi: string;
+  naturalnessNoteVi: string;
+  containsTargetWord?: boolean;
+  matchedTargetSegment?: string;
+  breakdown: Array<{ part: string; explanationVi: string }>;
+}
+
 interface AiExampleResult {
   isOfficial: false;
   provider: string;
+  targetSegmentJa?: string;
   conjugationSummaryVi: string;
-  examples: Array<{
-    sentenceJa: string;
-    readingKana: string;
-    romaji: string;
-    meaningVi: string;
-    naturalnessNoteVi: string;
-    breakdown: Array<{ part: string; explanationVi: string }>;
-  }>;
+  examples: AiExampleItem[];
+  referenceExamples?: AiExampleItem[];
 }
 
 type PosSubFilter = 'ALL' | 'verb_g1' | 'verb_g2' | 'verb_g3' | 'noun' | 'adj_i' | 'adj_na';
@@ -278,7 +289,7 @@ export default function GrammarDetailScreen() {
   };
 
   const handleCheckConjugation = async () => {
-    if (!g || !currentMatch || !userPhrase.trim()) return;
+    if (!g || !currentMatch || (!userPhrase.trim() && !userFullSentence.trim())) return;
     setChecking(true);
     try {
       const res = await apiRequest<{ result: GrammarExerciseCheckResult; xpEarned: number }>(
@@ -326,13 +337,15 @@ export default function GrammarDetailScreen() {
                 ? 'group3'
                 : null,
         requiredConjugation: currentMatch.rule.requiredConjugation as GrammarCompatibilityRule['requiredConjugation'],
-        prefixJa: '',
+        prefixJa: currentMatch.rule.prefixJa ?? '',
         suffixJa: currentMatch.rule.suffixJa,
-        suffixKana: currentMatch.rule.suffixJa,
+        suffixKana: currentMatch.rule.suffixKana ?? currentMatch.rule.suffixJa,
         requiredTag: null,
         excludedTag: null,
         transitivityFilter: 'any',
-        followingClauseType: currentMatch.rule.suffixJa === 'あとで' ? 'after_action' : 'sentence_end',
+        followingClauseType:
+          (currentMatch.rule.followingClauseType as GrammarCompatibilityRule['followingClauseType']) ??
+          (currentMatch.rule.suffixJa === 'あとで' ? 'after_action' : 'sentence_end'),
         followingClauseHintVi: currentMatch.rule.followingClauseHintVi,
         transformationRuleVi: currentMatch.rule.transformationRuleVi,
       };
@@ -379,7 +392,12 @@ export default function GrammarDetailScreen() {
   const handleGenerateAi = async () => {
     if (!g || !currentMatch) return;
     if (!accessToken) {
-      router.push('/(auth)/login');
+      sakuraAlert.confirm(
+        'Đăng nhập để dùng AI Sakura Sensei',
+        'Đăng nhập tài khoản Sakura miễn phí để AI tạo câu ví dụ chuẩn mẫu ngữ pháp và giải thích từng thành phần.',
+        () => router.push('/(auth)/login'),
+        { primaryLabel: 'Đăng nhập ngay', secondaryLabel: 'Để sau' }
+      );
       return;
     }
     setAiLoading(true);
@@ -395,7 +413,9 @@ export default function GrammarDetailScreen() {
       });
       setAiExamples(res.data);
     } catch (e) {
-      setAiError((e as Error).message);
+      const msg = (e as Error).message;
+      setAiError(msg);
+      sakuraAlert.error('AI Sakura Sensei chưa thể tạo ví dụ', msg);
     } finally {
       setAiLoading(false);
     }
@@ -682,7 +702,7 @@ export default function GrammarDetailScreen() {
                         title="Kiểm tra đáp án"
                         icon="checkmark-circle"
                         loading={checking}
-                        disabled={!userPhrase.trim()}
+                        disabled={!userPhrase.trim() && !userFullSentence.trim()}
                         onPress={handleCheckConjugation}
                         style={{ flex: 1, minWidth: 160 }}
                       />
@@ -772,6 +792,43 @@ export default function GrammarDetailScreen() {
                           </Text>
                         ))}
 
+                        {checkResult.result.sentenceEvaluation && (
+                          <View
+                            style={[
+                              styles.sampleSentenceBox,
+                              {
+                                backgroundColor: theme.card,
+                                borderColor:
+                                  checkResult.result.sentenceEvaluation.status === 'excellent'
+                                    ? theme.success
+                                    : checkResult.result.sentenceEvaluation.status === 'good'
+                                      ? theme.warning
+                                      : theme.danger,
+                              },
+                            ]}
+                          >
+                            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                              <Text style={{ fontSize: 12, fontWeight: '900', color: theme.secondary, flex: 1 }}>
+                                📝 Đánh giá câu tự đặt ({checkResult.result.sentenceEvaluation.score}/100)
+                              </Text>
+                              <SpeakButton text={checkResult.result.sentenceEvaluation.submittedSentence} size="sm" />
+                            </View>
+                            <Text style={{ fontSize: 14.5, fontWeight: '800', color: theme.text, marginTop: 4 }}>
+                              「{checkResult.result.sentenceEvaluation.submittedSentence}」
+                            </Text>
+                            {checkResult.result.sentenceEvaluation.feedbackVi.map((line, si) => (
+                              <Text key={`g-sf-${si}`} style={{ fontSize: 12, color: theme.text, marginTop: 3 }}>
+                                {line}
+                              </Text>
+                            ))}
+                            {checkResult.result.sentenceEvaluation.suggestionsVi.map((sug, sgi) => (
+                              <Text key={`g-ss-${sgi}`} style={{ fontSize: 12, color: theme.primary, marginTop: 2 }}>
+                                💡 {sug}
+                              </Text>
+                            ))}
+                          </View>
+                        )}
+
                         {checkResult.result.suggestedFullSentenceJa && (
                           <View style={[styles.sampleSentenceBox, { backgroundColor: theme.card, borderColor: theme.border }]}>
                             <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -804,10 +861,15 @@ export default function GrammarDetailScreen() {
                     {aiError && <Text style={{ color: theme.danger, marginTop: 8, fontWeight: '700' }}>⚠️ {aiError}</Text>}
                     {aiExamples && (
                       <View style={[styles.aiBox, { backgroundColor: theme.card, borderColor: theme.secondary }]}>
-                        <Text style={{ fontSize: 13, fontWeight: '900', color: theme.secondary }}>
-                          ✨ Ví dụ AI tạo cho 「{currentMatch.vocabulary.kanji || currentMatch.vocabulary.hiragana}」 + 「{g.titleJa}」
-                        </Text>
-                        <Text style={{ fontSize: 12.5, color: theme.textSecondary, marginTop: 4 }}>
+                        <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                          <Text style={{ fontSize: 13.5, fontWeight: '900', color: theme.secondary, flexShrink: 1 }}>
+                            ✨ Ví dụ AI cho 「{currentMatch.vocabulary.kanji || currentMatch.vocabulary.hiragana}」 + 「{g.titleJa}」
+                          </Text>
+                          <View style={{ backgroundColor: theme.secondarySoft, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2 }}>
+                            <Text style={{ fontSize: 10, fontWeight: '700', color: theme.secondary }}>AI Generated</Text>
+                          </View>
+                        </View>
+                        <Text style={{ fontSize: 12.5, color: theme.textSecondary, marginTop: 4, lineHeight: 18 }}>
                           {aiExamples.conjugationSummaryVi}
                         </Text>
                         {aiExamples.examples.map((ex, i) => (
@@ -822,6 +884,22 @@ export default function GrammarDetailScreen() {
                           >
                             <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
                               <View style={{ flex: 1 }}>
+                                {(ex.containsTargetWord ?? true) && (ex.matchedTargetSegment || aiExamples.targetSegmentJa) ? (
+                                  <View
+                                    style={{
+                                      alignSelf: 'flex-start',
+                                      backgroundColor: theme.successSoft,
+                                      borderRadius: 999,
+                                      paddingHorizontal: 7,
+                                      paddingVertical: 2,
+                                      marginBottom: 4,
+                                    }}
+                                  >
+                                    <Text style={{ fontSize: 10, fontWeight: '800', color: theme.success }}>
+                                      ✓ Khớp đúng cụm: {ex.matchedTargetSegment || aiExamples.targetSegmentJa}
+                                    </Text>
+                                  </View>
+                                ) : null}
                                 <Text style={{ fontSize: 15.5, fontWeight: '900', color: theme.text }}>{ex.sentenceJa}</Text>
                                 <Text style={{ fontSize: 12, color: theme.primary, marginTop: 2 }}>{ex.readingKana}</Text>
                                 <Text style={{ fontSize: 13, fontWeight: '700', color: theme.textSecondary, marginTop: 3 }}>
@@ -832,6 +910,22 @@ export default function GrammarDetailScreen() {
                             </View>
                           </View>
                         ))}
+                        {aiExamples.referenceExamples && aiExamples.referenceExamples.length > 0 && (
+                          <View style={{ marginTop: 10, paddingTop: 10, borderTopWidth: 1, borderTopColor: theme.border }}>
+                            <Text style={{ fontSize: 11.5, fontWeight: '800', color: theme.textMuted, marginBottom: 4 }}>
+                              📚 Câu tham khảo khác cùng mẫu ngữ pháp:
+                            </Text>
+                            {aiExamples.referenceExamples.map((ex, ri) => (
+                              <View key={`ref-${ri}`} style={{ marginTop: 6, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
+                                <View style={{ flex: 1 }}>
+                                  <Text style={{ fontSize: 13.5, fontWeight: '700', color: theme.text }}>{ex.sentenceJa}</Text>
+                                  <Text style={{ fontSize: 12, color: theme.textSecondary }}>{ex.meaningVi}</Text>
+                                </View>
+                                <SpeakButton text={ex.sentenceJa} size="sm" />
+                              </View>
+                            ))}
+                          </View>
+                        )}
                       </View>
                     )}
                   </View>
@@ -896,6 +990,13 @@ export default function GrammarDetailScreen() {
                 </View>
               </SakuraCard>
             ))}
+
+            {/* Interactive Community Comments & Q&A */}
+            <EntityCommentsSection
+              targetType="grammar"
+              targetId={g.id}
+              targetLabel={`${g.titleJa} (${g.jlptCode}) — ${g.meaningVi}`}
+            />
           </>
         )}
       </SakuraStateView>

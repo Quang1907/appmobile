@@ -46,6 +46,7 @@ import {
   type AdminLookupOption,
   type AdminLookupsMap,
 } from '../src/services/adminApi';
+import { sakuraAlert } from '../src/store/useAlertStore';
 import { useAppStore } from '../src/store/useAppStore';
 import { useSakuraTheme } from '../src/theme/sakuraTheme';
 
@@ -193,6 +194,11 @@ export default function AdminDashboardScreen() {
 
   const showToast = (type: 'success' | 'error', text: string) => {
     setToast({ type, text });
+    if (type === 'success') {
+      sakuraAlert.success('Quản trị Sakura', text);
+    } else {
+      sakuraAlert.error('Lỗi thao tác quản trị', text);
+    }
   };
 
   if (!isAdmin) {

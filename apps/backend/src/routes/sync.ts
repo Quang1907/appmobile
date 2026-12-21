@@ -1,16 +1,17 @@
-import type { ReviewQuality, SkillDomain } from '@sakura/shared';
+import type { CompetencyDimension, JlptCode, LearningModuleType, ReviewQuality, SkillDomain } from '@sakura/shared';
 import { Router } from 'express';
 import { z } from 'zod';
 import { executeSql, queryOne, queryRows } from '../db/pool.js';
 import { requireAuth } from '../middleware/auth.js';
 import { recordSkillAttempt } from '../services/progressService.js';
+import { recordSmartLearningEvent, updateNotificationPreferences } from '../services/smartLearningService.js';
 import { socketHub } from '../ws/socketServer.js';
 
 export const syncRouter = Router();
 
 const MutationSchema = z.object({
   clientMutationId: z.string().min(4).max(128),
-  entityType: z.enum(['review', 'settings', 'progress']),
+  entityType: z.enum(['review', 'settings', 'progress', 'learning_event', 'notification_pref']),
   entityId: z.string().max(64),
   operation: z.enum(['upsert', 'delete', 'review_submit', 'settings_update']),
   payload: z.record(z.unknown()),
@@ -48,7 +49,34 @@ syncRouter.post('/push', requireAuth, async (req, res, next) => {
       let status: 'applied' | 'conflict_resolved' | 'rejected' = 'applied';
       let note = 'Applied cleanly';
 
-      if (m.operation === 'review_submit' || m.entityType === 'review' || m.entityType === 'progress') {
+      if (m.entityType === 'learning_event') {
+        const p = m.payload;
+        await recordSmartLearningEvent({
+          userId,
+          clientEventId: m.clientMutationId,
+          moduleType: String(p.moduleType ?? 'vocabulary') as LearningModuleType,
+          skillDomain: String(p.skillDomain ?? 'vocabulary') as SkillDomain,
+          competency: p.competency ? (String(p.competency) as CompetencyDimension) : null,
+          knowledgeId: p.knowledgeId ? Number(p.knowledgeId) : null,
+          jlptCode: p.jlptCode ? (String(p.jlptCode) as JlptCode) : null,
+          activityType: String(p.activityType ?? 'offline_practice'),
+          eventKind: (p.eventKind as 'view' | 'practice' | 'review' | 'test') ?? 'practice',
+          completedAt: m.clientTimestamp,
+          durationMs: Number(p.durationMs ?? 15000),
+          userAnswer: typeof p.userAnswer === 'string' ? p.userAnswer : null,
+          expectedAnswer: typeof p.expectedAnswer === 'string' ? p.expectedAnswer : null,
+          promptJa: typeof p.promptJa === 'string' ? p.promptJa : null,
+          isCorrect: Boolean(p.isCorrect),
+          hintsUsed: Number(p.hintsUsed ?? 0),
+          metadata: { syncedFromDevice: body.deviceUid },
+        });
+        status = 'applied';
+        note = 'Merged offline learning_event idempotently';
+      } else if (m.entityType === 'notification_pref') {
+        await updateNotificationPreferences(userId, m.payload as Record<string, never>);
+        status = 'applied';
+        note = 'Updated notification preferences from offline queue';
+      } else if (m.operation === 'review_submit' || m.entityType === 'review' || m.entityType === 'progress') {
         const domain = String(m.payload.skillDomain ?? 'vocabulary') as SkillDomain;
         const itemId = m.payload.itemId ? Number(m.payload.itemId) : null;
         const isCorrect = Boolean(m.payload.isCorrect ?? Number(m.payload.quality ?? 4) >= 3);
@@ -60,6 +88,9 @@ syncRouter.post('/push', requireAuth, async (req, res, next) => {
           itemId,
           isCorrect,
           quality,
+          hintsUsed: Number(m.payload.hintsUsed ?? 0),
+          responseTimeMs: m.payload.responseTimeMs ? Number(m.payload.responseTimeMs) : undefined,
+          clientEventId: m.clientMutationId,
           activityType: 'offline_sync_review',
           metadata: { syncedFromDevice: body.deviceUid, clientTimestamp: m.clientTimestamp },
         });
@@ -149,13 +180,16 @@ syncRouter.get('/pull', requireAuth, async (req, res, next) => {
     const sinceParam = typeof req.query.since === 'string' ? req.query.since : null;
     const sinceDate = sinceParam ? new Date(sinceParam) : new Date(0);
 
-    const [user, settings, reviewQueue, vocabProgress, kanjiProgress, grammarProgress] = await Promise.all([
+    const [user, settings, reviewQueue, vocabProgress, kanjiProgress, grammarProgress, knowledgeStates, errorClusters, notificationPreferences] = await Promise.all([
       queryOne('SELECT id, display_name, plan, target_jlpt, xp, streak_days, chibi_character, chibi_outfit, chibi_accessory FROM users WHERE id = ?', [userId]),
       queryOne('SELECT * FROM user_settings WHERE user_id = ?', [userId]),
       queryRows('SELECT * FROM review_queue WHERE user_id = ? AND updated_at >= ?', [userId, sinceDate]),
       queryRows('SELECT * FROM vocabulary_progress WHERE user_id = ? AND updated_at >= ?', [userId, sinceDate]),
       queryRows('SELECT * FROM kanji_progress WHERE user_id = ? AND updated_at >= ?', [userId, sinceDate]),
       queryRows('SELECT * FROM grammar_progress WHERE user_id = ? AND updated_at >= ?', [userId, sinceDate]),
+      queryRows('SELECT * FROM user_knowledge_states WHERE user_id = ? AND updated_at >= ?', [userId, sinceDate]),
+      queryRows('SELECT * FROM error_clusters WHERE user_id = ? AND updated_at >= ?', [userId, sinceDate]),
+      queryOne('SELECT * FROM notification_preferences WHERE user_id = ?', [userId]),
     ]);
 
     res.json({
@@ -167,6 +201,9 @@ syncRouter.get('/pull', requireAuth, async (req, res, next) => {
         vocabProgress,
         kanjiProgress,
         grammarProgress,
+        knowledgeStates,
+        errorClusters,
+        notificationPreferences,
       },
     });
   } catch (err) {

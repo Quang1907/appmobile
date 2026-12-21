@@ -1,8 +1,10 @@
+import { Ionicons } from '@expo/vector-icons';
 import type { KanjiStrokeData, Point2D } from '@sakura/shared';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   PanResponder,
   Platform,
+  Pressable,
   StyleSheet,
   Text,
   View,
@@ -18,6 +20,10 @@ export interface KanjiStrokeCanvasProps {
   canvasSize?: number;
   showGuide: boolean;
   showStrokeNumbers: boolean;
+  demoSignal?: number;
+  clearSignal?: number;
+  lastScoreBadge?: { score: number; passed: boolean } | null;
+  onPressLastResult?: () => void;
   onEvaluate: (drawnStrokes: Point2D[][], canvasSize: number) => void;
   onDrawingChange?: (isDrawing: boolean) => void;
   evaluating?: boolean;
@@ -25,9 +31,13 @@ export interface KanjiStrokeCanvasProps {
 
 export function KanjiStrokeCanvas({
   strokes,
-  canvasSize = 290,
+  canvasSize = 276,
   showGuide,
   showStrokeNumbers,
+  demoSignal = 0,
+  clearSignal = 0,
+  lastScoreBadge,
+  onPressLastResult,
   onEvaluate,
   onDrawingChange,
   evaluating = false,
@@ -43,6 +53,7 @@ export function KanjiStrokeCanvas({
 
   const currentRef = useRef<Point2D[]>([]);
   const canvasRef = useRef<React.ComponentRef<typeof View>>(null);
+  const canvasOriginRef = useRef<{ x: number; y: number } | null>(null);
   const onDrawingChangeRef = useRef(onDrawingChange);
   onDrawingChangeRef.current = onDrawingChange;
 
@@ -55,6 +66,24 @@ export function KanjiStrokeCanvas({
     setIsReplayingUser(false);
   }, [strokes]);
 
+  // Trigger demo stroke animation from parent header button
+  useEffect(() => {
+    if (demoSignal > 0 && strokes.length > 0) {
+      setAnimStep(1);
+      setIsAnimatingDemo(true);
+    }
+  }, [demoSignal, strokes.length]);
+
+  // Clear strokes when user taps "Vẽ lại nét mới" inside evaluation popup
+  useEffect(() => {
+    if (clearSignal > 0) {
+      currentRef.current = [];
+      setUserStrokes([]);
+      setCurrentStroke([]);
+      setIsReplayingUser(false);
+    }
+  }, [clearSignal]);
+
   // Animate official KanjiVG strokes step-by-step
   useEffect(() => {
     if (!isAnimatingDemo) return;
@@ -62,7 +91,7 @@ export function KanjiStrokeCanvas({
       setIsAnimatingDemo(false);
       return;
     }
-    const timer = setTimeout(() => setAnimStep((s) => s + 1), 650);
+    const timer = setTimeout(() => setAnimStep((s) => s + 1), 620);
     return () => clearTimeout(timer);
   }, [isAnimatingDemo, animStep, strokes.length]);
 
@@ -73,9 +102,21 @@ export function KanjiStrokeCanvas({
       setIsReplayingUser(false);
       return;
     }
-    const timer = setTimeout(() => setReplayCount((c) => c + 1), 550);
+    const timer = setTimeout(() => setReplayCount((c) => c + 1), 520);
     return () => clearTimeout(timer);
   }, [isReplayingUser, replayCount, userStrokes.length]);
+
+  const measureCanvasOrigin = useCallback(() => {
+    if (Platform.OS === 'web') return;
+    const node = canvasRef.current;
+    if (node && typeof node.measureInWindow === 'function') {
+      node.measureInWindow((wx, wy) => {
+        if (Number.isFinite(wx) && Number.isFinite(wy)) {
+          canvasOriginRef.current = { x: wx, y: wy };
+        }
+      });
+    }
+  }, []);
 
   const clampPoint = useCallback(
     (x: number, y: number): Point2D => ({
@@ -88,7 +129,7 @@ export function KanjiStrokeCanvas({
   const extractPoint = useCallback(
     (evt: GestureResponderEvent): Point2D => {
       const ne = evt.nativeEvent as unknown as Record<string, unknown>;
-      // On Web, compute coordinates directly against the outer canvas bounding rect so child elements never skew offsets
+      // On Web, compute coordinates directly from outer canvas bounding rect
       if (Platform.OS === 'web' && canvasRef.current) {
         const node = canvasRef.current as unknown as { getBoundingClientRect?: () => DOMRect };
         if (typeof node.getBoundingClientRect === 'function') {
@@ -110,6 +151,21 @@ export function KanjiStrokeCanvas({
           }
         }
       }
+
+      // On Native iOS/Android, prefer window-relative pageX/pageY minus measured canvas origin
+      // so fast touches near the canvas border never jump to (0,0)
+      if (
+        Platform.OS !== 'web' &&
+        canvasOriginRef.current &&
+        typeof ne.pageX === 'number' &&
+        typeof ne.pageY === 'number'
+      ) {
+        return clampPoint(
+          ne.pageX - canvasOriginRef.current.x,
+          ne.pageY - canvasOriginRef.current.y
+        );
+      }
+
       const lx = typeof ne.locationX === 'number' ? ne.locationX : 0;
       const ly = typeof ne.locationY === 'number' ? ne.locationY : 0;
       return clampPoint(lx, ly);
@@ -143,6 +199,7 @@ export function KanjiStrokeCanvas({
         onPanResponderTerminationRequest: () => false,
         onShouldBlockNativeResponder: () => true,
         onPanResponderGrant: (evt) => {
+          measureCanvasOrigin();
           setIsDrawingActive(true);
           onDrawingChangeRef.current?.(true);
           const pt = extractPoint(evt);
@@ -164,19 +221,22 @@ export function KanjiStrokeCanvas({
           finishStroke();
         },
       }),
-    [extractPoint, finishStroke]
+    [extractPoint, finishStroke, measureCanvasOrigin]
   );
 
   const scale = canvasSize / 109;
   const displayedUserStrokes = isReplayingUser ? userStrokes.slice(0, replayCount) : userStrokes;
   const toPolylineStr = (pts: Point2D[]) => pts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
   const activeTip = currentStroke.length > 0 ? currentStroke[currentStroke.length - 1] : null;
+  const hasStrokes = userStrokes.length > 0;
 
   return (
     <View style={styles.container}>
+      {/* Fixed calligraphy drawing board */}
       <View
         ref={canvasRef}
         collapsable={false}
+        onLayout={measureCanvasOrigin}
         style={[
           styles.canvasBox,
           {
@@ -185,18 +245,60 @@ export function KanjiStrokeCanvas({
             backgroundColor: theme.isDark ? '#1D1529' : '#FFFDFD',
             borderColor: isDrawingActive ? theme.secondary : theme.primary,
             borderWidth: isDrawingActive ? 3 : 2.5,
+            shadowColor: theme.isDark ? '#000' : theme.primary,
           },
           Platform.OS === 'web'
-            ? ({ touchAction: 'none', userSelect: 'none', cursor: 'crosshair' } as unknown as ViewStyle)
+            ? ({
+                touchAction: 'none',
+                userSelect: 'none',
+                overscrollBehavior: 'none',
+                cursor: 'crosshair',
+              } as unknown as ViewStyle)
             : undefined,
         ]}
         {...panResponder.panHandlers}
       >
         <View pointerEvents="none" style={StyleSheet.absoluteFill}>
           <Svg width={canvasSize} height={canvasSize} viewBox={`0 0 ${canvasSize} ${canvasSize}`}>
-            {/* Calligraphy guide crosshairs */}
-            <Line x1={canvasSize / 2} y1={0} x2={canvasSize / 2} y2={canvasSize} stroke={theme.borderStrong} strokeDasharray="5,5" strokeWidth={1} />
-            <Line x1={0} y1={canvasSize / 2} x2={canvasSize} y2={canvasSize / 2} stroke={theme.borderStrong} strokeDasharray="5,5" strokeWidth={1} />
+            {/* Calligraphy guide crosshairs & subtle diagonal guides */}
+            <Line
+              x1={canvasSize / 2}
+              y1={0}
+              x2={canvasSize / 2}
+              y2={canvasSize}
+              stroke={theme.borderStrong}
+              strokeDasharray="5,5"
+              strokeWidth={1}
+            />
+            <Line
+              x1={0}
+              y1={canvasSize / 2}
+              x2={canvasSize}
+              y2={canvasSize / 2}
+              stroke={theme.borderStrong}
+              strokeDasharray="5,5"
+              strokeWidth={1}
+            />
+            <Line
+              x1={0}
+              y1={0}
+              x2={canvasSize}
+              y2={canvasSize}
+              stroke={theme.border}
+              strokeDasharray="3,7"
+              strokeWidth={0.8}
+              opacity={0.7}
+            />
+            <Line
+              x1={canvasSize}
+              y1={0}
+              x2={0}
+              y2={canvasSize}
+              stroke={theme.border}
+              strokeDasharray="3,7"
+              strokeWidth={0.8}
+              opacity={0.7}
+            />
 
             {/* Authentic KanjiVG guide strokes */}
             {showGuide && (
@@ -209,15 +311,26 @@ export function KanjiStrokeCanvas({
                       <Path
                         d={st.svgPath}
                         fill="none"
-                        stroke={isCurrentAnim || isNextStroke ? theme.primary : theme.isDark ? '#584473' : '#E5C6D4'}
+                        stroke={
+                          isCurrentAnim || isNextStroke
+                            ? theme.primary
+                            : theme.isDark
+                              ? '#584473'
+                              : '#E5C6D4'
+                        }
                         strokeWidth={isCurrentAnim || isNextStroke ? 4.8 : 4.2}
                         strokeLinecap="round"
                         strokeLinejoin="round"
-                        opacity={isCurrentAnim ? 0.95 : isNextStroke ? 0.7 : 0.45}
+                        opacity={isCurrentAnim ? 0.95 : isNextStroke ? 0.72 : 0.45}
                       />
                       {showStrokeNumbers && st.startX != null && st.startY != null && (
                         <>
-                          <Circle cx={st.startX} cy={st.startY} r={4.5} fill={isNextStroke ? theme.primary : theme.secondary} />
+                          <Circle
+                            cx={st.startX}
+                            cy={st.startY}
+                            r={4.5}
+                            fill={isNextStroke ? theme.primary : theme.secondary}
+                          />
                           <SvgText
                             x={st.startX}
                             y={st.startY + 2.2}
@@ -268,65 +381,131 @@ export function KanjiStrokeCanvas({
                 cy={activeTip.y}
                 r={currentStroke.length === 1 ? 5 : 4.5}
                 fill={theme.primary}
-                opacity={0.9}
+                opacity={0.92}
               />
             )}
           </Svg>
         </View>
       </View>
 
-      <Text style={{ fontSize: 12.5, color: theme.textSecondary, marginTop: 8, fontWeight: '600' }}>
-        Đã vẽ: {userStrokes.length} / {strokes.length} nét {isDrawingActive ? '✍️ Đang vẽ nét...' : '(chạm và kéo trực tiếp trong khung)'}
-      </Text>
+      {/* Compact status & last-result pill strip */}
+      <View style={styles.statusRow}>
+        <Text style={{ fontSize: 12.5, color: theme.textSecondary, fontWeight: '700' }}>
+          Nét vẽ: <Text style={{ color: theme.primary, fontWeight: '900' }}>{userStrokes.length}</Text> / {strokes.length}
+          {isDrawingActive ? ' · ✍️ Đang vẽ' : ' · Chạm vẽ trong khung'}
+        </Text>
 
-      <View style={styles.btnRow}>
-        <SakuraButton
-          title="Xem nét mẫu"
-          icon="play"
-          variant="outline"
+        {lastScoreBadge && onPressLastResult ? (
+          <Pressable
+            onPress={onPressLastResult}
+            style={[
+              styles.resultPill,
+              {
+                backgroundColor: lastScoreBadge.passed ? theme.successSoft : theme.warningSoft,
+                borderColor: lastScoreBadge.passed ? theme.success : theme.warning,
+              },
+            ]}
+          >
+            <Ionicons
+              name={lastScoreBadge.passed ? 'checkmark-circle' : 'alert-circle'}
+              size={13}
+              color={lastScoreBadge.passed ? theme.success : theme.warning}
+            />
+            <Text
+              style={{
+                fontSize: 11.5,
+                fontWeight: '800',
+                color: lastScoreBadge.passed ? theme.success : theme.warning,
+                marginLeft: 4,
+              }}
+            >
+              {lastScoreBadge.score}% · Xem lại
+            </Text>
+          </Pressable>
+        ) : null}
+      </View>
+
+      {/* Compact 1-row utility toolbar */}
+      <View style={styles.toolRow}>
+        <Pressable
           onPress={() => {
             setAnimStep(1);
             setIsAnimatingDemo(true);
           }}
-          style={styles.smallBtn}
-        />
-        <SakuraButton
-          title="Phát lại nét vẽ"
-          icon="repeat"
-          variant="outline"
-          disabled={userStrokes.length === 0}
+          style={({ pressed }) => [
+            styles.toolBtn,
+            {
+              backgroundColor: theme.cardElevated,
+              borderColor: theme.borderStrong,
+              opacity: pressed ? 0.78 : 1,
+            },
+          ]}
+        >
+          <Ionicons name="play" size={15} color={theme.primary} />
+          <Text style={[styles.toolText, { color: theme.text }]}>Mẫu</Text>
+        </Pressable>
+
+        <Pressable
+          disabled={!hasStrokes}
           onPress={() => {
             setReplayCount(1);
             setIsReplayingUser(true);
           }}
-          style={styles.smallBtn}
-        />
-      </View>
+          style={({ pressed }) => [
+            styles.toolBtn,
+            {
+              backgroundColor: theme.cardElevated,
+              borderColor: theme.border,
+              opacity: !hasStrokes ? 0.42 : pressed ? 0.78 : 1,
+            },
+          ]}
+        >
+          <Ionicons name="repeat" size={15} color={theme.secondary} />
+          <Text style={[styles.toolText, { color: theme.text }]}>Phát lại</Text>
+        </Pressable>
 
-      <View style={styles.btnRow}>
-        <SakuraButton
-          title="Lùi 1 nét"
-          icon="arrow-undo"
-          variant="ghost"
-          disabled={userStrokes.length === 0}
+        <Pressable
+          disabled={!hasStrokes}
           onPress={() => setUserStrokes((prev) => prev.slice(0, -1))}
-          style={styles.smallBtn}
-        />
-        <SakuraButton
-          title="Xóa hết"
-          icon="trash-outline"
-          variant="ghost"
-          disabled={userStrokes.length === 0}
-          onPress={() => setUserStrokes([])}
-          style={styles.smallBtn}
-        />
+          style={({ pressed }) => [
+            styles.toolBtn,
+            {
+              backgroundColor: theme.cardElevated,
+              borderColor: theme.border,
+              opacity: !hasStrokes ? 0.42 : pressed ? 0.78 : 1,
+            },
+          ]}
+        >
+          <Ionicons name="arrow-undo" size={15} color={theme.textSecondary} />
+          <Text style={[styles.toolText, { color: theme.text }]}>Lùi nét</Text>
+        </Pressable>
+
+        <Pressable
+          disabled={!hasStrokes}
+          onPress={() => {
+            currentRef.current = [];
+            setUserStrokes([]);
+            setCurrentStroke([]);
+          }}
+          style={({ pressed }) => [
+            styles.toolBtn,
+            {
+              backgroundColor: theme.cardElevated,
+              borderColor: theme.border,
+              opacity: !hasStrokes ? 0.42 : pressed ? 0.78 : 1,
+            },
+          ]}
+        >
+          <Ionicons name="trash-outline" size={15} color={theme.danger} />
+          <Text style={[styles.toolText, { color: theme.danger }]}>Xóa</Text>
+        </Pressable>
       </View>
 
       <SakuraButton
         title="Kiểm tra thứ tự & hình dạng nét"
         icon="checkmark-circle"
         loading={evaluating}
-        disabled={userStrokes.length === 0}
+        disabled={!hasStrokes}
         onPress={() => onEvaluate(userStrokes, canvasSize)}
         style={{ width: '100%', marginTop: 10 }}
       />
@@ -339,12 +518,47 @@ const styles = StyleSheet.create({
   canvasBox: {
     borderRadius: 20,
     overflow: 'hidden',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.12,
+    shadowRadius: 14,
+    elevation: 3,
   },
-  btnRow: {
+  statusRow: {
+    width: '100%',
     flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 8,
+    minHeight: 24,
     gap: 8,
-    marginTop: 10,
+  },
+  resultPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  toolRow: {
+    flexDirection: 'row',
+    gap: 7,
+    marginTop: 9,
     width: '100%',
   },
-  smallBtn: { flex: 1, paddingVertical: 9, paddingHorizontal: 10 },
+  toolBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+    paddingVertical: 9,
+    paddingHorizontal: 6,
+    borderRadius: 12,
+    borderWidth: 1,
+  },
+  toolText: {
+    fontSize: 12,
+    fontWeight: '800',
+  },
 });

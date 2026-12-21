@@ -562,9 +562,12 @@ vocabularyRouter.get('/:id', optionalAuth, async (req, res, next) => {
         : Promise.resolve(null),
     ]);
 
-    // Find compatible grammar patterns for this word!
+    // Find top 24 most relevant compatible grammar patterns (prioritizing same lesson & JLPT level)
     const compatibleGrammars = await queryRows(
-      `SELECT DISTINCT g.id, g.slug, g.title_ja, g.meaning_vi, jl.code AS jlpt_code, jl.sort_order, gc.required_conjugation, gc.suffix_ja
+      `SELECT DISTINCT g.id, g.slug, g.title_ja, g.meaning_vi, jl.code AS jlpt_code, jl.sort_order,
+              gc.required_conjugation, gc.prefix_ja, gc.suffix_ja,
+              CASE WHEN g.lesson_id = ? THEN 0 ELSE 1 END AS same_lesson_rank,
+              CASE WHEN g.jlpt_level_id = ? THEN 0 ELSE 1 END AS same_jlpt_rank
        FROM grammar_compatibility gc
        JOIN grammar g ON g.id = gc.grammar_id
        JOIN jlpt_levels jl ON jl.id = g.jlpt_level_id
@@ -572,8 +575,9 @@ vocabularyRouter.get('/:id', optionalAuth, async (req, res, next) => {
          AND (gc.verb_group_id IS NULL OR gc.verb_group_id = ?)
          AND (gc.required_tag IS NULL OR EXISTS (SELECT 1 FROM vocabulary_tags vt WHERE vt.vocabulary_id = ? AND vt.tag = gc.required_tag))
          AND (gc.excluded_tag IS NULL OR NOT EXISTS (SELECT 1 FROM vocabulary_tags vt WHERE vt.vocabulary_id = ? AND vt.tag = gc.excluded_tag))
-       ORDER BY jl.sort_order ASC, g.id ASC`,
-      [row.word_type_id, row.verb_group_id ?? 0, id, id]
+       ORDER BY same_lesson_rank ASC, same_jlpt_rank ASC, jl.sort_order ASC, g.id ASC
+       LIMIT 24`,
+      [row.lesson_id ?? -1, row.jlpt_level_id ?? -1, row.word_type_id, row.verb_group_id ?? 0, id, id]
     );
 
     res.json({

@@ -103,6 +103,7 @@ jlptRouter.get('/lessons', async (req, res, next) => {
         (SELECT COUNT(*) FROM vocabulary v WHERE v.lesson_id = l.id) AS vocab_count,
         (SELECT COUNT(*) FROM grammar g WHERE g.lesson_id = l.id) AS grammar_count,
         (SELECT COUNT(*) FROM sentences s WHERE s.lesson_id = l.id) AS sentence_count,
+        (SELECT COUNT(*) FROM reading_passages rp WHERE rp.lesson_id = l.id AND rp.is_official = 1) AS reading_count,
         (SELECT COUNT(DISTINCT kv.kanji_id)
          FROM kanji_vocabulary kv JOIN vocabulary v ON v.id = kv.vocabulary_id
          WHERE v.lesson_id = l.id) AS kanji_count
@@ -156,6 +157,7 @@ jlptRouter.get('/lessons', async (req, res, next) => {
           grammarCount: Number(l.grammar_count),
           kanjiCount: Number(l.kanji_count),
           sentenceCount: Number(l.sentence_count),
+          readingCount: Number(l.reading_count ?? 0),
           grammarList: grammarByLesson.get(id) ?? [],
         };
       }),
@@ -181,7 +183,7 @@ jlptRouter.get('/lessons/:id', async (req, res, next) => {
       return;
     }
 
-    const [vocabulary, grammarRows, kanjiRows, sentencesRows, siblingLessons] = await Promise.all([
+    const [vocabulary, grammarRows, kanjiRows, sentencesRows, readingRows, siblingLessons] = await Promise.all([
       queryRows(
         `SELECT v.id, v.kanji, v.hiragana, v.katakana, v.romaji, v.han_viet, v.primary_meaning_vi, v.primary_meaning_en,
                 wt.code AS word_type_code, wt.name_vi AS word_type_name_vi, wt.parent_category AS word_parent_category,
@@ -222,10 +224,62 @@ jlptRouter.get('/lessons/:id', async (req, res, next) => {
         [lessonId]
       ),
       queryRows(
+        `SELECT rp.id, rp.slug, rp.title_ja, rp.title_vi, rp.text_ja, rp.reading_kana, rp.translation_vi
+         FROM reading_passages rp
+         WHERE rp.lesson_id = ? AND rp.is_official = 1
+         ORDER BY rp.sort_order ASC, rp.id ASC`,
+        [lessonId]
+      ),
+      queryRows(
         `SELECT id, lesson_number FROM lessons WHERE jlpt_level_id = ? ORDER BY lesson_number ASC`,
         [lesson.jlpt_level_id]
       ),
     ]);
+
+    const readingIds = readingRows.map((r) => Number(r.id));
+    const readingQuestionsMap = new Map<number, Array<Record<string, unknown>>>();
+    if (readingIds.length > 0) {
+      const rqRows = await queryRows(
+        `SELECT id, passage_id, question_order, question_ja, question_kana, question_vi,
+                options_ja_json, options_kana_json, options_json, correct_index, explanation_vi
+         FROM reading_passage_questions
+         WHERE passage_id IN (${readingIds.map(() => '?').join(',')})
+         ORDER BY passage_id ASC, question_order ASC, id ASC`,
+        readingIds
+      );
+      const parseArr = (val: unknown): string[] => {
+        if (Array.isArray(val)) return val.map(String);
+        if (typeof val === 'string') {
+          try {
+            const p = JSON.parse(val);
+            if (Array.isArray(p)) return p.map(String);
+          } catch {
+            return [];
+          }
+        }
+        return [];
+      };
+      for (const q of rqRows) {
+        const pid = Number(q.passage_id);
+        const list = readingQuestionsMap.get(pid) ?? [];
+        const optionsVi = parseArr(q.options_json);
+        const optionsJa = parseArr(q.options_ja_json);
+        const optionsKana = parseArr(q.options_kana_json);
+        list.push({
+          id: Number(q.id),
+          questionOrder: Number(q.question_order),
+          questionJa: q.question_ja ? String(q.question_ja) : String(q.question_vi),
+          questionKana: q.question_kana ? String(q.question_kana) : null,
+          questionVi: String(q.question_vi),
+          optionsJa: optionsJa.length > 0 ? optionsJa : optionsVi,
+          optionsKana,
+          optionsVi,
+          correctIndex: Number(q.correct_index),
+          explanationVi: String(q.explanation_vi),
+        });
+        readingQuestionsMap.set(pid, list);
+      }
+    }
 
     // Enrich lesson grammar with patterns, compatibility rules & official examples in 3 batched queries
     const grammarIds = grammarRows.map((g) => Number(g.id));
@@ -346,6 +400,7 @@ jlptRouter.get('/lessons/:id', async (req, res, next) => {
         grammarCount: grammarRows.length,
         kanjiCount: kanjiRows.length,
         sentenceCount: sentencesRows.length,
+        readingCount: readingRows.length,
       },
       vocabulary,
       grammar: grammarRows.map((g) => {
@@ -378,6 +433,19 @@ jlptRouter.get('/lessons/:id', async (req, res, next) => {
         grammarId: s.grammar_id ? Number(s.grammar_id) : null,
         grammarTitleJa: s.grammar_title_ja ? String(s.grammar_title_ja) : null,
       })),
+      readings: readingRows.map((rp) => {
+        const pid = Number(rp.id);
+        return {
+          id: pid,
+          slug: String(rp.slug),
+          titleJa: String(rp.title_ja),
+          titleVi: String(rp.title_vi),
+          textJa: String(rp.text_ja),
+          readingKana: String(rp.reading_kana),
+          translationVi: String(rp.translation_vi),
+          questions: readingQuestionsMap.get(pid) ?? [],
+        };
+      }),
     });
   } catch (err) {
     next(err);

@@ -23,11 +23,12 @@ export interface OfflineBundleData {
   radicals: Array<Record<string, unknown>>;
   grammar: Array<Record<string, unknown>>;
   sentences: Array<Record<string, unknown>>;
+  readingPassages?: Array<Record<string, unknown>>;
 }
 
 export interface PendingSyncMutation {
   clientMutationId: string;
-  entityType: 'review' | 'settings' | 'progress';
+  entityType: 'review' | 'settings' | 'progress' | 'learning_event' | 'notification_pref';
   entityId: string;
   operation: 'upsert' | 'delete' | 'review_submit' | 'settings_update';
   payload: Record<string, unknown>;
@@ -43,6 +44,9 @@ export interface OfflineStorageAdapter {
   getAllOfflineVocabulary(): Promise<Array<Record<string, unknown>>>;
   getAllOfflineKanji(): Promise<Array<Record<string, unknown>>>;
   getAllOfflineGrammar(): Promise<Array<Record<string, unknown>>>;
+  getAllOfflineBundles(): Promise<OfflineBundleData[]>;
+  getCachedResponse<T = unknown>(cacheKey: string): Promise<T | null>;
+  setCachedResponse(cacheKey: string, data: unknown): Promise<void>;
   enqueueSyncMutation(mutation: PendingSyncMutation): Promise<void>;
   listPendingSyncMutations(): Promise<PendingSyncMutation[]>;
   clearSyncedMutations(ids: string[]): Promise<void>;

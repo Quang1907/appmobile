@@ -10,12 +10,28 @@ const optNullablePosInt = z.preprocess(
   z.number().int().positive().nullable()
 );
 
+const optStringArray = z.preprocess((v) => {
+  if (v === '' || v === null || v === undefined) return null;
+  if (typeof v === 'string') {
+    try {
+      return JSON.parse(v);
+    } catch {
+      return v;
+    }
+  }
+  return v;
+}, z.array(z.string().trim().min(1)).min(2).nullable().optional());
+
 const questionInputSchema = z.object({
   questionOrder: z.preprocess(
     (v) => (v === '' || v === null || v === undefined ? undefined : Number(v)),
     z.number().int().min(1).max(50).optional()
   ),
+  questionJa: z.string().trim().max(500).nullable().optional(),
+  questionKana: z.string().trim().max(600).nullable().optional(),
   questionVi: z.string().trim().min(1).max(500),
+  optionsJaJson: optStringArray,
+  optionsKanaJson: optStringArray,
   optionsJson: z.preprocess(
     (v) => {
       if (typeof v === 'string') {
@@ -63,12 +79,26 @@ async function loadReadingPassageDetail(id: number) {
   if (!row) return null;
 
   const questions = await queryRows(
-    `SELECT id, question_order, question_vi, options_json, correct_index, explanation_vi
+    `SELECT id, question_order, question_ja, question_kana, question_vi,
+            options_ja_json, options_kana_json, options_json, correct_index, explanation_vi
      FROM reading_passage_questions
      WHERE passage_id = ?
      ORDER BY question_order ASC, id ASC`,
     [id]
   );
+
+  const parseStrArr = (raw: unknown): string[] => {
+    if (Array.isArray(raw)) return raw.map(String);
+    if (typeof raw === 'string') {
+      try {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) return parsed.map(String);
+      } catch {
+        return [];
+      }
+    }
+    return [];
+  };
 
   return {
     id: Number(row.id),
@@ -89,21 +119,17 @@ async function loadReadingPassageDetail(id: number) {
     createdAt: row.created_at ? new Date(String(row.created_at)).toISOString().replace('T', ' ').slice(0, 19) : null,
     updatedAt: row.updated_at ? new Date(String(row.updated_at)).toISOString().replace('T', ' ').slice(0, 19) : null,
     questions: questions.map((q) => {
-      let opts: string[] = [];
-      if (Array.isArray(q.options_json)) {
-        opts = q.options_json.map(String);
-      } else if (typeof q.options_json === 'string') {
-        try {
-          const parsed = JSON.parse(q.options_json);
-          if (Array.isArray(parsed)) opts = parsed.map(String);
-        } catch {
-          opts = [];
-        }
-      }
+      const opts = parseStrArr(q.options_json);
+      const optsJa = parseStrArr(q.options_ja_json);
+      const optsKana = parseStrArr(q.options_kana_json);
       return {
         id: Number(q.id),
         questionOrder: Number(q.question_order),
+        questionJa: q.question_ja ? String(q.question_ja) : null,
+        questionKana: q.question_kana ? String(q.question_kana) : null,
         questionVi: String(q.question_vi),
+        optionsJaJson: optsJa.length > 0 ? optsJa : null,
+        optionsKanaJson: optsKana.length > 0 ? optsKana : null,
         optionsJson: opts,
         correctIndex: Number(q.correct_index),
         explanationVi: String(q.explanation_vi),
@@ -225,9 +251,22 @@ adminReadingPassagesRouter.post('/', async (req, res, next) => {
         const q = data.questions[i]!;
         const safeIdx = Math.min(q.correctIndex, Math.max(0, q.optionsJson.length - 1));
         await conn.execute(
-          `INSERT INTO reading_passage_questions (passage_id, question_order, question_vi, options_json, correct_index, explanation_vi)
-           VALUES (?, ?, ?, ?, ?, ?)`,
-          [newId, q.questionOrder ?? i + 1, q.questionVi, JSON.stringify(q.optionsJson), safeIdx, q.explanationVi]
+          `INSERT INTO reading_passage_questions (
+             passage_id, question_order, question_ja, question_kana, question_vi,
+             options_ja_json, options_kana_json, options_json, correct_index, explanation_vi
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            newId,
+            q.questionOrder ?? i + 1,
+            q.questionJa ?? null,
+            q.questionKana ?? null,
+            q.questionVi,
+            q.optionsJaJson ? JSON.stringify(q.optionsJaJson) : null,
+            q.optionsKanaJson ? JSON.stringify(q.optionsKanaJson) : null,
+            JSON.stringify(q.optionsJson),
+            safeIdx,
+            q.explanationVi,
+          ]
         );
       }
     }
@@ -285,9 +324,22 @@ adminReadingPassagesRouter.put('/:id', async (req, res, next) => {
         const q = data.questions[i]!;
         const safeIdx = Math.min(q.correctIndex, Math.max(0, q.optionsJson.length - 1));
         await conn.execute(
-          `INSERT INTO reading_passage_questions (passage_id, question_order, question_vi, options_json, correct_index, explanation_vi)
-           VALUES (?, ?, ?, ?, ?, ?)`,
-          [id, q.questionOrder ?? i + 1, q.questionVi, JSON.stringify(q.optionsJson), safeIdx, q.explanationVi]
+          `INSERT INTO reading_passage_questions (
+             passage_id, question_order, question_ja, question_kana, question_vi,
+             options_ja_json, options_kana_json, options_json, correct_index, explanation_vi
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            id,
+            q.questionOrder ?? i + 1,
+            q.questionJa ?? null,
+            q.questionKana ?? null,
+            q.questionVi,
+            q.optionsJaJson ? JSON.stringify(q.optionsJaJson) : null,
+            q.optionsKanaJson ? JSON.stringify(q.optionsKanaJson) : null,
+            JSON.stringify(q.optionsJson),
+            safeIdx,
+            q.explanationVi,
+          ]
         );
       }
     }

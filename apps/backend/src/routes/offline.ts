@@ -63,7 +63,7 @@ offlineRouter.get('/packages/:jlptCode/download', optionalAuth, async (req, res,
     const jlptRow = await queryOne('SELECT id FROM jlpt_levels WHERE code = ?', [jlptCode]);
     const jlptId = Number(jlptRow!.id);
 
-    const [lessons, vocabulary, kanji, radicals, grammar, sentences] = await Promise.all([
+    const [lessons, vocabulary, kanji, radicals, grammar, sentences, readingPassages] = await Promise.all([
       queryRows('SELECT * FROM lessons WHERE jlpt_level_id = ? ORDER BY lesson_number ASC', [jlptId]),
       queryRows(
         `SELECT v.id, v.canonical_key, v.kanji, v.hiragana, v.katakana, v.romaji, v.han_viet,
@@ -80,13 +80,15 @@ offlineRouter.get('/packages/:jlptCode/download', optionalAuth, async (req, res,
       queryRows('SELECT * FROM radicals ORDER BY stroke_count ASC, radical_number ASC'),
       queryRows('SELECT * FROM grammar WHERE jlpt_level_id = ? ORDER BY sort_order ASC', [jlptId]),
       queryRows('SELECT * FROM sentences WHERE jlpt_level_id = ?', [jlptId]),
+      queryRows('SELECT * FROM reading_passages WHERE jlpt_level_id = ? ORDER BY sort_order ASC, id ASC', [jlptId]),
     ]);
 
     const vocabIds = vocabulary.map((v) => Number(v.id));
     const kanjiIds = kanji.map((k) => Number(k.id));
     const grammarIds = grammar.map((g) => Number(g.id));
+    const passageIds = readingPassages.map((p) => Number(p.id));
 
-    const [vocabTags, kanjiReadings, kanjiStrokes, grammarPatterns, grammarRules] = await Promise.all([
+    const [vocabTags, kanjiReadings, kanjiStrokes, grammarPatterns, grammarRules, readingQuestions] = await Promise.all([
       vocabIds.length
         ? queryRows(`SELECT vocabulary_id, tag FROM vocabulary_tags WHERE vocabulary_id IN (${vocabIds.map(() => '?').join(',')})`, vocabIds)
         : Promise.resolve([]),
@@ -107,6 +109,12 @@ offlineRouter.get('/packages/:jlptCode/download', optionalAuth, async (req, res,
              LEFT JOIN verb_groups vg ON vg.id = gc.verb_group_id
              WHERE gc.grammar_id IN (${grammarIds.map(() => '?').join(',')})`,
             grammarIds
+          )
+        : Promise.resolve([]),
+      passageIds.length
+        ? queryRows(
+            `SELECT * FROM reading_passage_questions WHERE passage_id IN (${passageIds.map(() => '?').join(',')}) ORDER BY passage_id, question_order`,
+            passageIds
           )
         : Promise.resolve([]),
     ]);
@@ -137,6 +145,11 @@ offlineRouter.get('/packages/:jlptCode/download', optionalAuth, async (req, res,
         compatibilityRules: grammarRules.filter((r) => Number(r.grammar_id) === Number(g.id)),
       })),
       sentences,
+      readingPassages: readingPassages.map((p) => ({
+        ...p,
+        jlptCode,
+        questions: readingQuestions.filter((q) => Number(q.passage_id) === Number(p.id)),
+      })),
     };
 
     const jsonBytes = Buffer.byteLength(JSON.stringify(bundle), 'utf-8');
