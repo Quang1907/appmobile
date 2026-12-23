@@ -15,7 +15,7 @@ import {
   type ViewStyle,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { speakJapanese } from '../services/speech';
+import { speakJapanese } from '../lib/speech';
 import { useAppStore } from '../store/useAppStore';
 import { useSakuraTheme } from '../theme/sakuraTheme';
 

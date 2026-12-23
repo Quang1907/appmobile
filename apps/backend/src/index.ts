@@ -2,7 +2,7 @@ import http from 'node:http';
 import { createApp } from './app.js';
 import { env } from './config/env.js';
 import { checkDbHealth } from './db/pool.js';
-import { socketHub } from './ws/socketServer.js';
+import { socketHub } from './shared/ws/socketServer.js';
 
 async function bootstrap() {
   const dbOk = await checkDbHealth();
