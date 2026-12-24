@@ -1,5 +1,5 @@
 import type { ConjugationFormCode, VerbGroupCode } from '@sakura/shared';
-import type { GrammarCompatibilitySeed, GrammarSeed } from './grammar.js';
+import type { GrammarCompatibilitySeed, GrammarSeed } from './types.js';
 
 function verbs(opts: {
   form: ConjugationFormCode;

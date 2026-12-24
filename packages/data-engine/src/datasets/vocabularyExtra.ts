@@ -1,4 +1,4 @@
-import type { VocabularySeed } from './vocabulary.js';
+import type { VocabularySeed } from './types.js';
 
 export const EXTRA_VOCABULARY_DATASET: VocabularySeed[] = [
   // N5 Lessons 9..20 rich vocabulary (supports exact filter: Group 1 + N5 + Lesson 10-20!)

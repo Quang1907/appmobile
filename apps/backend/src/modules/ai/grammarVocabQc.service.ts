@@ -1,4 +1,4 @@
-import crypto from 'node:crypto';
+import { sha256Hex as sha256 } from '../../shared/utils/crypto.js';
 import {
   COMBO_QC_PROMPT_VERSION,
   COMBO_QC_VERSION,
@@ -11,10 +11,6 @@ import {
   type VocabularyItem,
 } from '@sakura/shared';
 import { executeSql, queryOne, queryRows } from '../../db/pool.js';
-
-function sha256(text: string): string {
-  return crypto.createHash('sha256').update(text).digest('hex');
-}
 
 let qcSchemaPromise: Promise<void> | null = null;
 

@@ -1,4 +1,4 @@
-import type { KanjiSeed } from './kanji.js';
+import type { KanjiSeed } from './types.js';
 
 export const EXTRA_KANJI_DATASET: KanjiSeed[] = [
   // Additional N5 Kanji (16 more)

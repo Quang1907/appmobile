@@ -1,32 +1,6 @@
-import type { JlptCode, Transitivity, VerbGroupCode, WordTypeCode } from '@sakura/shared';
+import type { VocabularySeed } from './types.js';
 import { EXTRA_VOCABULARY_DATASET } from './vocabularyExtra.js';
-
-export interface VocabSenseSeed {
-  meaningVi: string;
-  meaningEn: string;
-  nuanceVi?: string;
-  exampleJa?: string;
-  exampleVi?: string;
-}
-
-export interface VocabularySeed {
-  kanji: string | null;
-  hiragana: string;
-  katakana?: string | null;
-  hanViet?: string | null;
-  primaryMeaningVi: string;
-  primaryMeaningEn: string;
-  wordTypeCode: WordTypeCode;
-  verbGroupCode?: VerbGroupCode | null;
-  transitivity?: Transitivity;
-  jlptCode: JlptCode;
-  lessonCode: string;
-  topicSlug: string;
-  pitchAccent?: string;
-  usageNoteVi?: string;
-  tags: string[];
-  senses?: VocabSenseSeed[];
-}
+export type { VocabSenseSeed, VocabularySeed } from './types.js';
 
 export const VOCABULARY_DATASET: VocabularySeed[] = [
   // =========================================================================

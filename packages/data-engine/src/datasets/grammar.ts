@@ -1,64 +1,7 @@
-import type { ConjugationFormCode, JlptCode, VerbGroupCode, WordTypeCode } from '@sakura/shared';
+import type { ConjugationFormCode, VerbGroupCode } from '@sakura/shared';
 import { EXTRA_GRAMMAR_DATASET } from './grammarExtra.js';
-
-export interface GrammarCompatibilitySeed {
-  wordTypeCode: WordTypeCode;
-  verbGroupCode?: VerbGroupCode | null;
-  requiredConjugation: ConjugationFormCode;
-  prefixJa?: string;
-  suffixJa: string;
-  suffixKana: string;
-  requiredTag?: string | null;
-  excludedTag?: string | null;
-  transitivityFilter?: 'any' | 'transitive' | 'intransitive';
-  followingClauseType: string;
-  followingClauseHintVi: string;
-  transformationRuleVi: string;
-  exceptionNotesVi?: string;
-  exampleBaseJa?: string;
-  exampleTransformedJa?: string;
-}
-
-export interface GrammarExampleSeed {
-  textJa: string;
-  readingKana: string;
-  meaningVi: string;
-  meaningEn: string;
-  targetVocabKanjiOrKana: string;
-  conjugatedSegmentJa: string;
-  explanationVi: string;
-  tokens: Array<{
-    surfaceJa: string;
-    readingKana: string;
-    wordTypeCode: WordTypeCode;
-    grammaticalRoleVi: string;
-    isGrammarTarget?: boolean;
-  }>;
-}
-
-export interface GrammarSeed {
-  slug: string;
-  titleJa: string;
-  titleRomaji: string;
-  meaningVi: string;
-  meaningEn: string;
-  jlptCode: JlptCode;
-  lessonCode: string;
-  summaryVi: string;
-  detailedExplanationVi: string;
-  nuanceVi?: string;
-  followingClauseRuleVi: string;
-  exceptionsVi?: string;
-  patterns: Array<{
-    formulaJa: string;
-    formulaVi: string;
-    connectorJa: string;
-    connectorKana: string;
-    notesVi?: string;
-  }>;
-  compatibilityRules: GrammarCompatibilitySeed[];
-  examples: GrammarExampleSeed[];
-}
+import type { GrammarCompatibilitySeed, GrammarSeed } from './types.js';
+export type { GrammarCompatibilitySeed, GrammarExampleSeed, GrammarSeed } from './types.js';
 
 function allVerbRules(opts: {
   requiredConjugation: ConjugationFormCode;

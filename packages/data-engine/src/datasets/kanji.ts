@@ -1,20 +1,6 @@
-import type { JlptCode } from '@sakura/shared';
 import { EXTRA_KANJI_DATASET } from './kanjiExtra.js';
-
-export interface KanjiSeed {
-  characterJa: string;
-  hanViet: string;
-  meaningVi: string;
-  meaningEn: string;
-  jlptCode: JlptCode;
-  grade: number | null;
-  frequencyRank: number;
-  primaryRadicalNumber: number;
-  componentRadicalNumbers: number[];
-  onReadings: string[];
-  kunReadings: string[];
-  mnemonicVi: string;
-}
+import type { KanjiSeed } from './types.js';
+export type { KanjiSeed } from './types.js';
 
 export const KANJI_DATASET: KanjiSeed[] = [
   // === N5 (32 Kanji) ===

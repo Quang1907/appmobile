@@ -7,7 +7,6 @@ import {
   StyleSheet,
   Switch,
   Text,
-  TextInput,
   View,
 } from "react-native";
 import {
@@ -39,9 +38,6 @@ export default function SettingsScreen() {
 
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [upgrading, setUpgrading] = useState(false);
-  const [showDeleteBox, setShowDeleteBox] = useState(false);
-  const [deletePassword, setDeletePassword] = useState("");
-  const [deleting, setDeleting] = useState(false);
   const [voices, setVoices] = useState<JapaneseVoiceOption[]>([]);
   const [loadingVoices, setLoadingVoices] = useState(false);
 
@@ -78,19 +74,6 @@ export default function SettingsScreen() {
           last_active_at: string;
         }>;
       }>("/auth/devices"),
-  });
-
-  const metaQuery = useQuery({
-    queryKey: ["data-sources-meta"],
-    queryFn: () =>
-      apiRequest<{
-        dataSources: Array<{
-          code: string;
-          name: string;
-          license_name: string;
-          attribution_text: string;
-        }>;
-      }>("/jlpt/metadata"),
   });
 
   const persistSetting = (patch: Partial<typeof settings>) => {
@@ -174,23 +157,6 @@ export default function SettingsScreen() {
       },
       { destructive: true, primaryLabel: "Đăng xuất", secondaryLabel: "Ở lại" }
     );
-  };
-
-  const handleDeleteAccount = async () => {
-    if (!deletePassword.trim()) return;
-    setDeleting(true);
-    try {
-      await apiRequest("/auth/account", {
-        method: "DELETE",
-        body: { password: deletePassword },
-      });
-      logout();
-      router.replace("/onboarding");
-    } catch (e) {
-      setStatusMsg(`⚠️ ${(e as Error).message}`);
-    } finally {
-      setDeleting(false);
-    }
   };
 
   return (

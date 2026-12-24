@@ -6,7 +6,6 @@ import type {
   GrammarOrderPattern,
   GrammarPositionType,
   SocialHierarchyContext,
-  SocialRegisterType,
   VerbSemanticClass,
   VocabularyItem,
 } from '../types/index.js';

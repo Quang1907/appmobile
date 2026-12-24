@@ -691,7 +691,7 @@ export function runSemanticEngine(
  */
 export function runContextEngine(
   input: ReasoningAnalysisInput,
-  tokens: LexicalToken[],
+  _tokens: LexicalToken[],
   grammar: GrammarClauseAnalysis,
   semantics: SemanticAnalysis
 ): ContextAnalysis {
@@ -807,7 +807,7 @@ export function runContextEngine(
  * ENGINE 5 – NATURALNESS ENGINE
  */
 export function runNaturalnessEngine(
-  sentence: string,
+  _sentence: string,
   grammar: GrammarClauseAnalysis,
   semantics: SemanticAnalysis
 ): NaturalnessAnalysis {

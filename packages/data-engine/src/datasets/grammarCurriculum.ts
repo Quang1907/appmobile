@@ -1,4 +1,4 @@
-import type { ConjugationFormCode, JlptCode, VerbGroupCode, WordTypeCode } from '@sakura/shared';
+import type { ConjugationFormCode, VerbGroupCode, WordTypeCode } from '@sakura/shared';
 import type { GrammarCompatibilitySeed, GrammarSeed } from './grammar.js';
 import type { LessonSeed } from './metadata.js';
 

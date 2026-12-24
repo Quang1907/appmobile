@@ -1,4 +1,4 @@
-export type UserPlan = 'FREE' | 'PRO';
+export type UserPlan = "FREE" | "PRO";
 
 export interface OfflinePackageSummaryDto {
   id: number;

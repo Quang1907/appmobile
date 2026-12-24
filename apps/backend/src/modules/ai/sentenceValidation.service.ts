@@ -1,4 +1,5 @@
-import crypto from 'node:crypto';
+import { randomBytes } from 'node:crypto';
+import { sha256Hex as sha256 } from '../../shared/utils/crypto.js';
 import {
   AI_PROMPT_VERSION,
   AI_VALIDATION_VERSION,
@@ -8,10 +9,6 @@ import {
   type AiValidationStatus,
 } from '@sakura/shared';
 import { executeSql, queryOne, queryRows } from '../../db/pool.js';
-
-function sha256(text: string): string {
-  return crypto.createHash('sha256').update(text).digest('hex');
-}
 
 let schemaReadyPromise: Promise<void> | null = null;
 
@@ -516,7 +513,7 @@ export async function processValidationQueueBatch(options?: {
   failed: number;
 }> {
   await ensureSentenceValidationSchema();
-  const workerId = options?.workerId ?? `worker-${process.pid}-${crypto.randomBytes(4).toString('hex')}`;
+  const workerId = options?.workerId ?? `worker-${process.pid}-${randomBytes(4).toString('hex')}`;
   const batchSize = Math.min(200, Math.max(1, options?.batchSize ?? 50));
 
   // Recover orphaned locks from crashed/restarted workers (> 2 minutes old)

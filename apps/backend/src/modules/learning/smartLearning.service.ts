@@ -16,8 +16,8 @@ import {
   type ReviewModeType,
   type SkillDomain,
 } from '@sakura/shared';
-import { createHash } from 'node:crypto';
 import { executeSql, queryOne, queryRows } from '../../db/pool.js';
+import { sha256Hex as sha256 } from '../../shared/utils/crypto.js';
 
 export interface RecordSmartEventInput {
   userId: number;
@@ -67,10 +67,6 @@ export interface PersonalizedExerciseItem {
   correctAnswer: string;
   explanationVi: string;
   usesLearnedVocab: boolean;
-}
-
-function sha256(value: string): string {
-  return createHash('sha256').update(value).digest('hex');
 }
 
 function safeJsonParse<T>(raw: unknown, fallback: T): T {

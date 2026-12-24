@@ -5,7 +5,6 @@ import { StyleSheet, Text, View } from "react-native";
 import { EntityCommentsSection } from "../../community/components/EntityCommentsSection";
 import { JlptBadge, PosBadge } from "../../../components/PosBadge";
 import {
-  SakuraButton,
   SakuraCard,
   SakuraScreen,
   SakuraStateView,
