@@ -1,19 +1,36 @@
 import {
   buildGrammarPosPrefixLabel,
+  conjugateWord,
   filterCompatibleVocabulary,
   inferRequiredNounDomainsFromLesson,
+  kanaToRomaji,
+  resolveGrammarComposition,
+  resolveSegmentKana,
+  validateGrammarVocabCombination,
   validateGrammarVocabExercise,
   type VocabularyItem,
 } from '@sakura/shared';
+import { env } from '../../config/env.js';
 import { getApprovedCombinationsForGrammar } from '../ai/grammarVocabQc.service.js';
 import { recordSkillAttempt } from '../learning/progress.service.js';
 import { MemoryTtlCache } from '../../shared/cache/memoryCache.js';
 import { AppError } from '../../shared/errors/AppError.js';
 import { grammarRepository } from './grammar.repository.js';
-import type { CheckGrammarExerciseInput, CompatibleVocabQuery, GrammarListQuery } from './grammar.types.js';
+import type {
+  AiGeneratedGrammarSentenceResult,
+  CheckGrammarExerciseInput,
+  CompatibleVocabQuery,
+  GenerateGrammarSentenceInput,
+  GrammarListQuery,
+} from './grammar.types.js';
 
 const compatResponseCache = new MemoryTtlCache<unknown>(5 * 60 * 1000, 300);
 const grammarListCache = new MemoryTtlCache<unknown>(5 * 60 * 1000, 300);
+
+export function invalidateGrammarCaches(): void {
+  compatResponseCache.clear();
+  grammarListCache.clear();
+}
 
 const SEMANTIC_HEAVY_SLUGS = new Set([
   'ni-location',
@@ -159,14 +176,14 @@ export const grammarService = {
     const grammar = await grammarRepository.findFullById(id);
     if (!grammar) throw AppError.notFound('Không tìm thấy mẫu ngữ pháp.');
 
-    const compatCacheKey = `compat:${id}:${query.jlpt ?? ''}:${query.lessonId ?? ''}:${query.lessonFrom ?? ''}:${query.lessonTo ?? ''}:${query.limit}`;
+    const compatCacheKey = `compat:${id}:${query.jlpt ?? ''}:${query.lessonId ?? ''}:${query.lessonFrom ?? ''}:${query.lessonTo ?? ''}:${query.search ?? ''}:${query.sort ?? 'default'}:${query.page}:${query.limit}`;
     const cached = compatResponseCache.get(compatCacheKey);
     if (cached) return cached;
 
     const needsWideSemanticScan =
       SEMANTIC_HEAVY_SLUGS.has(grammar.slug) ||
       grammar.compatibilityRules.some((r) => inferRequiredNounDomainsFromLesson(grammar, r) !== null);
-    const poolLimit = needsWideSemanticScan ? 2500 : Math.min(2500, Math.max(450, query.limit * 3));
+    const poolLimit = needsWideSemanticScan ? 2500 : Math.min(2500, Math.max(450, query.limit * 4));
 
     const [approvedMap, pool] = await Promise.all([
       getApprovedCombinationsForGrammar(grammar.id),
@@ -185,8 +202,44 @@ export const grammarService = {
     ]);
 
     const approvedOnlyPool = pool.filter((v) => approvedMap.has(v.id));
-    const compatibleAll = filterCompatibleVocabulary(grammar, approvedOnlyPool);
-    const compatible = compatibleAll.slice(0, query.limit);
+    let compatibleAll = filterCompatibleVocabulary(grammar, approvedOnlyPool);
+
+    if (query.search && query.search.trim().length > 0) {
+      const q = query.search.trim().toLowerCase();
+      compatibleAll = compatibleAll.filter((c) => {
+        const v = c.vocabulary;
+        return (
+          (v.kanji && v.kanji.toLowerCase().includes(q)) ||
+          v.hiragana.toLowerCase().includes(q) ||
+          v.romaji.toLowerCase().includes(q) ||
+          v.primaryMeaningVi.toLowerCase().includes(q)
+        );
+      });
+    }
+
+    if (query.sort === 'kanji') {
+      compatibleAll = [...compatibleAll].sort((a, b) =>
+        (a.vocabulary.kanji || a.vocabulary.hiragana).localeCompare(
+          b.vocabulary.kanji || b.vocabulary.hiragana,
+          'ja'
+        )
+      );
+    } else if (query.sort === 'lesson') {
+      compatibleAll = [...compatibleAll].sort(
+        (a, b) => (a.vocabulary.lessonNumber ?? 999) - (b.vocabulary.lessonNumber ?? 999)
+      );
+    } else if (query.sort === 'jlpt') {
+      const order: Record<string, number> = { N5: 1, N4: 2, N3: 3, N2: 4, N1: 5 };
+      compatibleAll = [...compatibleAll].sort(
+        (a, b) => (order[a.vocabulary.jlptCode] ?? 9) - (order[b.vocabulary.jlptCode] ?? 9)
+      );
+    }
+
+    const totalCompatible = compatibleAll.length;
+    const totalPages = Math.max(1, Math.ceil(totalCompatible / query.limit));
+    const safePage = Math.min(query.page, totalPages);
+    const offset = (safePage - 1) * query.limit;
+    const compatible = compatibleAll.slice(offset, offset + query.limit);
 
     const responsePayload = {
       grammarId: grammar.id,
@@ -194,7 +247,11 @@ export const grammarService = {
       grammarMeaningVi: grammar.meaningVi,
       formulaJa: grammar.patterns[0]?.formulaJa ?? '',
       posPrefixLabelVi: buildGrammarPosPrefixLabel(grammar.compatibilityRules.map((r) => r.wordTypeCode)),
-      totalCompatible: compatibleAll.length,
+      totalCompatible,
+      page: safePage,
+      limit: query.limit,
+      totalPages,
+      hasMore: safePage < totalPages,
       approvedOnlyEnforced: true,
       rulesSummary: grammar.compatibilityRules.map((r) => ({
         id: r.id,
@@ -344,5 +401,293 @@ export const grammarService = {
     }
 
     return { result, xpEarned };
+  },
+
+  async getVerifiedExamples(grammarId: number, vocabularyId?: number) {
+    const grammar = await grammarRepository.findFullById(grammarId);
+    if (!grammar) throw AppError.notFound('Không tìm thấy mẫu ngữ pháp.');
+
+    const [approvedMap, relations] = await Promise.all([
+      getApprovedCombinationsForGrammar(grammar.id),
+      grammarRepository.findDetailRelations(grammar.id, null),
+    ]);
+
+    const items: Array<{
+      id: string;
+      source: 'OFFICIAL' | 'CORPUS' | 'AI_GENERATED';
+      japanese: string;
+      hiragana: string;
+      romaji: string;
+      vietnamese: string;
+      grammarExplanation: string;
+      vocabularyExplanation: string;
+      usageContext: string;
+      vocabularyId: number | null;
+      confidence: number;
+    }> = [];
+
+    if (vocabularyId && approvedMap.has(vocabularyId)) {
+      const qc = approvedMap.get(vocabularyId)!;
+      items.push({
+        id: `qc-${qc.combinationId}`,
+        source: 'OFFICIAL',
+        japanese: qc.japaneseExample,
+        hiragana: qc.hiragana,
+        romaji: kanaToRomaji(qc.hiragana),
+        vietnamese: qc.vietnameseTranslation,
+        grammarExplanation: qc.grammarExplanation,
+        vocabularyExplanation: qc.vocabularyExplanation,
+        usageContext: qc.usageContext,
+        vocabularyId,
+        confidence: qc.confidence,
+      });
+    }
+
+    for (const ex of relations.examples) {
+      const targetVid = ex.target_vocabulary_id ? Number(ex.target_vocabulary_id) : null;
+      if (vocabularyId && targetVid && targetVid !== vocabularyId) continue;
+      const hira = String(ex.reading_kana ?? '');
+      items.push({
+        id: `ex-${ex.id}`,
+        source: 'OFFICIAL',
+        japanese: String(ex.text_ja),
+        hiragana: hira,
+        romaji: String(ex.romaji ?? kanaToRomaji(hira)),
+        vietnamese: String(ex.meaning_vi),
+        grammarExplanation: String(ex.explanation_vi ?? grammar.summaryVi),
+        vocabularyExplanation: ex.conjugated_segment_ja
+          ? `Dạng kết hợp trong câu: 「${ex.conjugated_segment_ja}」`
+          : '',
+        usageContext: grammar.followingClauseRuleVi,
+        vocabularyId: targetVid,
+        confidence: 100,
+      });
+    }
+
+    return {
+      grammarId: grammar.id,
+      grammarTitleJa: grammar.titleJa,
+      vocabularyId: vocabularyId ?? null,
+      total: items.length,
+      items,
+    };
+  },
+
+  async generateAiSentence(
+    grammarId: number,
+    body: GenerateGrammarSentenceInput
+  ): Promise<AiGeneratedGrammarSentenceResult> {
+    const grammar = await grammarRepository.findFullById(grammarId);
+    if (!grammar) throw AppError.notFound('Không tìm thấy mẫu ngữ pháp.');
+
+    const vocabList = await grammarRepository.findVocabPool({
+      vocabularyId: body.vocabularyId,
+      limit: 1,
+    });
+    const vocab = vocabList[0];
+    if (!vocab) throw AppError.notFound('Không tìm thấy từ vựng.');
+
+    const matched = filterCompatibleVocabulary(grammar, [vocab])[0];
+    if (!matched) {
+      throw AppError.badRequest(
+        'INCOMPATIBLE_VOCABULARY',
+        `Từ "${vocab.kanji || vocab.hiragana}" không tương thích với mẫu ngữ pháp "${grammar.titleJa}".`
+      );
+    }
+
+    const conjugation = conjugateWord(
+      {
+        kanji: vocab.kanji,
+        hiragana: vocab.hiragana,
+        wordTypeCode: vocab.wordTypeCode,
+        verbGroupCode: vocab.verbGroupCode,
+      },
+      matched.rule.requiredConjugation
+    );
+    const composition = resolveGrammarComposition({
+      grammar,
+      rule: matched.rule,
+      vocabulary: vocab,
+      conjugation,
+    });
+
+    const apiKey = env.GEMINI_API_KEY;
+    if (!apiKey) {
+      throw new AppError(
+        503,
+        'AI_UNAVAILABLE',
+        'Chức năng AI tạo câu chưa được cấu hình GEMINI_API_KEY trên máy chủ.'
+      );
+    }
+
+    const formulaJa = grammar.patterns[0]?.formulaJa || grammar.titleJa;
+    const level = body.learningLevel ?? grammar.jlptCode;
+    const prevBlock =
+      body.previousSentences.length > 0
+        ? `\nTUYỆT ĐỐI KHÔNG lặp lại các câu đã tạo trước đó:\n${body.previousSentences.map((s) => `- ${s}`).join('\n')}`
+        : '';
+
+    const systemPrompt = [
+      'Bạn là giáo viên tiếng Nhật bản ngữ (JLPT N5–N1).',
+      'Hãy tạo MỘT câu tiếng Nhật hoàn chỉnh, tự nhiên 100% sử dụng CHÍNH XÁC mẫu ngữ pháp và từ vựng được chỉ định.',
+      'QUY TẮC NGHIÊM NGẶT:',
+      `1. BẮT BUỘC sử dụng đúng từ vựng 「${vocab.kanji || vocab.hiragana}」 (${vocab.hiragana} — ${vocab.primaryMeaningVi}) ở dạng kết hợp 「${composition.expectedSegmentKanji}」 (hoặc kana 「${composition.expectedSegmentKana}」). KHÔNG ĐƯỢC tự ý thay bằng từ vựng khác.`,
+      `2. BẮT BUỘC sử dụng đúng mẫu ngữ pháp 「${grammar.titleJa}」 (${formulaJa} — ${grammar.meaningVi}).`,
+      '3. Nếu không thể tạo câu tự nhiên, hãy trả về "status": "NEEDS_REVIEW" và giải thích lý do trong "sentenceExplanation".',
+      '4. "hiragana" phải là 100% Hiragana/Katakana + dấu câu (không sót Kanji).',
+      '5. Trả về đúng JSON hợp lệ với các khóa: status ("APPROVED"|"NEEDS_REVIEW"), japanese, hiragana, vietnamese, grammarExplanation, vocabularyExplanation, sentenceExplanation, usageContext, naturalness, additionalExamples (mảng 0-2 câu phụ {japanese, hiragana, vietnamese}).',
+      prevBlock,
+    ].join('\n');
+
+    const userPayload = {
+      grammarId: grammar.id,
+      grammarTitle: grammar.titleJa,
+      grammarPattern: formulaJa,
+      grammarMeaning: grammar.meaningVi,
+      vocabularyId: vocab.id,
+      vocabulary: vocab.kanji || vocab.hiragana,
+      vocabularyReading: vocab.hiragana,
+      vocabularyMeaning: vocab.primaryMeaningVi,
+      vocabularyType: vocab.wordTypeNameVi,
+      verbGroup: vocab.verbGroupCode,
+      requiredConjugation: matched.rule.requiredConjugation,
+      confirmedConjugatedForm: composition.expectedSegmentKanji,
+      userConjugatedAnswer: body.userConjugatedAnswer || composition.expectedSegmentKanji,
+      learningLevel: level,
+    };
+
+    const candidateModels = Array.from(
+      new Set(['gemini-flash-lite-latest', 'gemini-flash-latest', env.GEMINI_MODEL].filter(Boolean))
+    );
+
+    let rawParsed: Record<string, unknown> | null = null;
+    let modelUsed = candidateModels[0] ?? 'gemini-flash-lite-latest';
+    let lastErr = 'Không thể kết nối dịch vụ AI.';
+
+    for (const model of candidateModels) {
+      try {
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
+        const resp = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: AbortSignal.timeout(45000),
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: systemPrompt }] },
+            contents: [{ role: 'user', parts: [{ text: JSON.stringify(userPayload, null, 2) }] }],
+            generationConfig: {
+              temperature: 0.8,
+              responseMimeType: 'application/json',
+            },
+          }),
+        });
+        if (!resp.ok) {
+          lastErr = `AI HTTP ${resp.status} (${model})`;
+          continue;
+        }
+        const data = (await resp.json()) as {
+          candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+        };
+        const text = data.candidates?.[0]?.content?.parts?.[0]?.text ?? '';
+        rawParsed = JSON.parse(text) as Record<string, unknown>;
+        modelUsed = model;
+        break;
+      } catch (e) {
+        lastErr = (e as Error).message;
+      }
+    }
+
+    if (!rawParsed) {
+      throw new AppError(503, 'AI_GENERATION_FAILED', `Không thể gọi AI tạo câu: ${lastErr}`);
+    }
+
+    const japanese = String(rawParsed.japanese ?? '').trim();
+    const hiragana = resolveSegmentKana(String(rawParsed.hiragana ?? '').trim());
+    const vietnamese = String(rawParsed.vietnamese ?? '').trim();
+    const grammarExplanation = String(rawParsed.grammarExplanation ?? '').trim();
+    const vocabularyExplanation = String(rawParsed.vocabularyExplanation ?? '').trim();
+    const sentenceExplanation = String(rawParsed.sentenceExplanation ?? '').trim();
+    const usageContext = String(rawParsed.usageContext ?? '').trim();
+    const naturalness = String(rawParsed.naturalness ?? '').trim();
+    const rawExtra = Array.isArray(rawParsed.additionalExamples)
+      ? (rawParsed.additionalExamples as Array<Record<string, unknown>>)
+      : [];
+    const additionalExamples = rawExtra
+      .filter((e) => e && typeof e.japanese === 'string' && typeof e.vietnamese === 'string')
+      .slice(0, 2)
+      .map((e) => ({
+        japanese: String(e.japanese).trim(),
+        hiragana: resolveSegmentKana(String(e.hiragana ?? '').trim()),
+        vietnamese: String(e.vietnamese).trim(),
+      }));
+
+    // Independent deterministic Validator (AI is NEVER allowed to self-approve!)
+    const validatorErrors: string[] = [];
+    if (!japanese) validatorErrors.push('AI không trả về câu tiếng Nhật.');
+    if (!vietnamese) validatorErrors.push('AI không trả về bản dịch tiếng Việt.');
+
+    const containsExpectedForm =
+      (composition.expectedSegmentKanji && japanese.includes(composition.expectedSegmentKanji)) ||
+      (composition.expectedSegmentKana && japanese.includes(composition.expectedSegmentKana)) ||
+      (conjugation.conjugatedKanji && japanese.includes(conjugation.conjugatedKanji)) ||
+      (conjugation.conjugatedKana && japanese.includes(conjugation.conjugatedKana));
+
+    if (japanese && !containsExpectedForm) {
+      validatorErrors.push(
+        `Câu AI tạo ra không chứa đúng từ vựng/dạng chia 「${composition.expectedSegmentKanji}」.`
+      );
+    }
+
+    const verdict = validateGrammarVocabCombination({
+      grammar,
+      rule: matched.rule,
+      vocabulary: vocab,
+      draft: {
+        grammar_id: String(grammar.id),
+        vocabulary_id: String(vocab.id),
+        combination_pattern: formulaJa,
+        japanese_example: japanese,
+        hiragana,
+        vietnamese_translation: vietnamese,
+        grammar_explanation: grammarExplanation,
+        vocabulary_explanation: vocabularyExplanation,
+        usage_context: usageContext,
+        conjugated_segment_ja: composition.expectedSegmentKanji,
+      },
+    });
+
+    if (verdict.status !== 'APPROVED') {
+      validatorErrors.push(
+        ...verdict.errors.map((e) => e.description || e.type || 'Không đạt chuẩn kiểm định độc lập.')
+      );
+    }
+
+    const aiRequestedReview = String(rawParsed.status ?? '').toUpperCase() === 'NEEDS_REVIEW';
+    const validatorPassed = validatorErrors.length === 0 && !aiRequestedReview;
+    const finalStatus: 'APPROVED' | 'NEEDS_REVIEW' | 'REJECTED' = validatorPassed
+      ? 'APPROVED'
+      : aiRequestedReview
+        ? 'NEEDS_REVIEW'
+        : 'REJECTED';
+
+    return {
+      status: finalStatus,
+      source: 'AI_GENERATED',
+      japanese,
+      hiragana,
+      romaji: kanaToRomaji(hiragana),
+      vietnamese,
+      grammarUsed: grammar.titleJa,
+      vocabularyUsed: vocab.kanji || vocab.hiragana,
+      conjugatedForm: composition.expectedSegmentKanji,
+      grammarExplanation,
+      vocabularyExplanation,
+      sentenceExplanation,
+      usageContext,
+      naturalness,
+      additionalExamples,
+      validatorPassed,
+      validatorErrors,
+      modelUsed,
+    };
   },
 };

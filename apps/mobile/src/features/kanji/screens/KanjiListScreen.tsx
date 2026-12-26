@@ -1,15 +1,15 @@
 import { useQuery } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
-import React, { useState } from 'react';
-import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useState } from 'react';
+import { StyleSheet, Text, TextInput, View } from 'react-native';
 import { JlptBadge } from '../../../components/PosBadge';
 import {
   SakuraButton,
   SakuraCard,
-  SakuraChip,
   SakuraScreen,
   SakuraStateView,
 } from '../../../components/SakuraPrimitives';
+import { SakuraSelect } from '../../../components/SakuraSelect';
 import { apiRequest } from '../../../lib/api';
 import { offlineDb } from '../../../lib/offlineDb';
 import { useSakuraTheme } from '../../../theme/sakuraTheme';
@@ -27,19 +27,38 @@ interface KanjiListItem {
   primaryRadical: { id: number; characterJa: string; nameVi: string } | null;
 }
 
+interface KanjiLessonOption {
+  id: number;
+  code: string;
+  jlptCode: string;
+  lessonNumber: number;
+  titleVi: string;
+}
+
 export default function KanjiExplorerScreen() {
   const router = useRouter();
   const theme = useSakuraTheme();
   const [jlpt, setJlpt] = useState('ALL');
+  const [lessonId, setLessonId] = useState<string>('ALL');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const PAGE_SIZE = 60;
 
+  const lessonsQuery = useQuery({
+    queryKey: ['jlpt-lessons-kanji', jlpt],
+    staleTime: 60_000,
+    queryFn: () =>
+      apiRequest<{ lessons: KanjiLessonOption[] }>(
+        `/jlpt/lessons${jlpt !== 'ALL' ? `?jlpt=${jlpt}` : ''}`
+      ),
+  });
+
   const { data, isLoading, error, refetch } = useQuery({
-    queryKey: ['kanji-list', jlpt, search, page],
+    queryKey: ['kanji-list', jlpt, lessonId, search, page],
     queryFn: async () => {
       const qs = new URLSearchParams({ page: String(page), limit: String(PAGE_SIZE) });
       if (jlpt !== 'ALL') qs.set('jlpt', jlpt);
+      if (lessonId !== 'ALL') qs.set('lessonId', lessonId);
       if (search.trim()) qs.set('search', search.trim());
       try {
         return await apiRequest<{ total: number; page: number; limit: number; items: KanjiListItem[] }>(`/kanji?${qs.toString()}`);
@@ -104,11 +123,43 @@ export default function KanjiExplorerScreen() {
         style={[styles.searchInput, { backgroundColor: theme.card, borderColor: theme.border, color: theme.text }]}
       />
 
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginVertical: 10 }}>
-        {['ALL', 'N5', 'N4', 'N3', 'N2', 'N1'].map((lvl) => (
-          <SakuraChip key={lvl} label={lvl === 'ALL' ? 'Tất cả JLPT' : lvl} active={jlpt === lvl} onPress={() => { setJlpt(lvl); setPage(1); }} />
-        ))}
-      </ScrollView>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginVertical: 10 }}>
+        <SakuraSelect
+          label="Cấp độ JLPT"
+          value={jlpt}
+          searchable={false}
+          options={[
+            { value: 'ALL', label: 'Tất cả JLPT' },
+            { value: 'N5', label: 'JLPT N5' },
+            { value: 'N4', label: 'JLPT N4' },
+            { value: 'N3', label: 'JLPT N3' },
+            { value: 'N2', label: 'JLPT N2' },
+            { value: 'N1', label: 'JLPT N1' },
+          ]}
+          onChange={(val) => {
+            setJlpt(val);
+            setLessonId('ALL');
+            setPage(1);
+          }}
+        />
+        <SakuraSelect
+          label={`Phân loại theo Bài (${lessonsQuery.data?.lessons.length ?? 0} bài)`}
+          value={lessonId}
+          searchPlaceholder="Tìm số bài hoặc tên bài..."
+          options={[
+            { value: 'ALL', label: 'Tất cả bài học' },
+            ...(lessonsQuery.data?.lessons ?? []).map((ls) => ({
+              value: String(ls.id),
+              label: `${ls.jlptCode} · Bài ${ls.lessonNumber}`,
+              sublabel: ls.titleVi,
+            })),
+          ]}
+          onChange={(val) => {
+            setLessonId(val);
+            setPage(1);
+          }}
+        />
+      </View>
 
       <SakuraStateView
         loading={isLoading}

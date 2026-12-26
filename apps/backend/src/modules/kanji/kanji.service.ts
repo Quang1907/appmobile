@@ -13,6 +13,12 @@ export const kanjiService = {
       conditions.push('jl.code = ?');
       params.push(query.jlpt.toUpperCase());
     }
+    if (query.lessonId && /^\d+$/.test(query.lessonId)) {
+      conditions.push(
+        'EXISTS (SELECT 1 FROM kanji_vocabulary kv JOIN vocabulary v ON v.id = kv.vocabulary_id WHERE kv.kanji_id = k.id AND v.lesson_id = ?)'
+      );
+      params.push(Number(query.lessonId));
+    }
     if (query.radicalId && /^\d+$/.test(query.radicalId)) {
       conditions.push('EXISTS (SELECT 1 FROM kanji_radicals kr WHERE kr.kanji_id = k.id AND kr.radical_id = ?)');
       params.push(Number(query.radicalId));
@@ -107,6 +113,7 @@ export const kanjiService = {
           strokeCount: Number(r.stroke_count),
           mnemonicVi: r.mnemonic_vi,
           isPrimary: Boolean(r.is_primary),
+          position: r.position ? String(r.position) : null,
         })),
         strokes: strokes.map((s) => ({
           strokeNumber: Number(s.stroke_number),

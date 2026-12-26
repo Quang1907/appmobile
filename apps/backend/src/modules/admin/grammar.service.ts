@@ -5,6 +5,7 @@ import { formatSqlDateTime } from '../../shared/utils/formatters.js';
 import { normalizeJlptCode, parsePagination } from '../../shared/utils/parse.js';
 import { markCombinationsStale } from '../ai/grammarVocabQc.service.js';
 import { markAffectedSentencesStale } from '../ai/sentenceValidation.service.js';
+import { invalidateGrammarCaches } from '../grammar/grammar.service.js';
 import * as grammarRepo from './grammar.repository.js';
 import type {
   GrammarUpsertInput,
@@ -188,6 +189,7 @@ export async function updateGrammar(
         reason: 'Quản trị viên đã cập nhật mẫu ngữ pháp.',
       }).catch(() => {}),
     ]);
+    invalidateGrammarCaches();
     const item = await loadGrammarAdminDetail(id);
     return { updated: true, item };
   } catch (err: unknown) {

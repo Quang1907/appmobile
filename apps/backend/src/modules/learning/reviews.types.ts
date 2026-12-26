@@ -80,3 +80,14 @@ export interface FlashcardsQuery {
   transitivity?: string;
   lessonId?: string;
 }
+
+export type MinigameMode = 'vocab_match' | 'conjugation' | 'kanji_match' | 'grammar_match';
+export type MinigameSection = 'learn' | 'review' | 'drill';
+
+export interface MinigameQuery {
+  mode?: string;
+  section?: string;
+  jlpt?: string;
+  lessonId?: string;
+  limit?: string;
+}

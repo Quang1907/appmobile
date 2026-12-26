@@ -646,27 +646,86 @@ export default function GrammarVocabCombinerScreen() {
 
   const handleGenerateAiExamples = async () => {
     if (!selectedGrammarId || !currentMatch) return;
-    if (!accessToken) {
-      sakuraAlert.confirm(
-        'Đăng nhập để dùng AI Sakura Sensei',
-        'Hãy đăng nhập tài khoản Sakura để tạo câu ví dụ chuẩn từ vựng + ngữ pháp và phân tích chi tiết từng thành phần.',
-        () => router.push('/(auth)/login'),
-        { primaryLabel: 'Đăng nhập ngay', secondaryLabel: 'Để sau' }
-      );
-      return;
-    }
     setAiError(null);
     setAiLoading(true);
     try {
-      const res = await apiRequest<{ data: AiExampleResult }>('/ai/generate-example', {
+      const prevSentences = (aiExamples?.examples ?? []).map((ex) => ex.sentenceJa).slice(0, 12);
+      const gen = await apiRequest<{
+        status: 'APPROVED' | 'NEEDS_REVIEW' | 'REJECTED';
+        source: 'AI_GENERATED';
+        japanese: string;
+        hiragana: string;
+        romaji: string;
+        vietnamese: string;
+        grammarUsed: string;
+        vocabularyUsed: string;
+        conjugatedForm: string;
+        grammarExplanation: string;
+        vocabularyExplanation: string;
+        sentenceExplanation: string;
+        usageContext: string;
+        naturalness: string;
+        additionalExamples: Array<{ japanese: string; hiragana: string; vietnamese: string }>;
+        validatorPassed: boolean;
+        validatorErrors: string[];
+        modelUsed: string;
+      }>(`/grammar/${selectedGrammarId}/generate-sentence`, {
         method: 'POST',
         body: {
-          grammarId: selectedGrammarId,
           vocabularyId: currentMatch.vocabulary.id,
-          jlptCode: currentGrammar?.jlptCode ?? 'N4',
+          userConjugatedAnswer: userGrammarPhrase.trim() || currentMatch.expectedSegmentKanji,
+          learningLevel: currentGrammar?.jlptCode ?? 'N4',
+          previousSentences: prevSentences,
         },
       });
-      setAiExamples(res.data);
+
+      if (!gen.validatorPassed) {
+        const reason =
+          gen.validatorErrors.join(' ') ||
+          gen.sentenceExplanation ||
+          'Câu AI tạo ra chưa vượt qua kiểm định độc lập (NEEDS_REVIEW).';
+        setAiError(`⚠️ Chưa xác minh (${gen.status}): ${reason}`);
+        return;
+      }
+
+      const primaryExample: AiExampleItem = {
+        sentenceJa: gen.japanese,
+        readingKana: gen.hiragana,
+        romaji: gen.romaji,
+        meaningVi: gen.vietnamese,
+        naturalnessNoteVi: `${gen.naturalness || gen.sentenceExplanation}${gen.usageContext ? ` · Ngữ cảnh: ${gen.usageContext}` : ''}`,
+        containsTargetWord: true,
+        matchedTargetSegment: gen.conjugatedForm,
+        breakdown: [
+          { part: gen.conjugatedForm, explanationVi: gen.vocabularyExplanation || `Từ vựng ${gen.vocabularyUsed}` },
+          { part: gen.grammarUsed, explanationVi: gen.grammarExplanation },
+        ],
+      };
+
+      const extraExamples: AiExampleItem[] = (gen.additionalExamples ?? []).map((ex) => ({
+        sentenceJa: ex.japanese,
+        readingKana: ex.hiragana,
+        romaji: '',
+        meaningVi: ex.vietnamese,
+        naturalnessNoteVi: `Nguồn: AI_GENERATED (${gen.modelUsed}) · Đã qua Validator độc lập`,
+        containsTargetWord: true,
+        matchedTargetSegment: gen.conjugatedForm,
+        breakdown: [],
+      }));
+
+      setAiExamples({
+        isOfficial: false,
+        provider: `AI_GENERATED · ${gen.modelUsed}`,
+        targetSegmentJa: gen.conjugatedForm,
+        targetSegmentKana: gen.hiragana,
+        conjugationSummaryVi: `${gen.vocabularyUsed} + ${gen.grammarUsed} → ${gen.conjugatedForm}`,
+        examples: [primaryExample, ...extraExamples],
+        verificationSummary: {
+          totalExamples: 1 + extraExamples.length,
+          allMatchTargetWord: true,
+          referenceCount: 0,
+        },
+      });
     } catch (e) {
       const msg = (e as Error).message;
       setAiError(msg);

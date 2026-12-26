@@ -4,6 +4,7 @@ import {
   GenerateReviewExercisesSchema,
   SubmitReviewSchema,
   type FlashcardsQuery,
+  type MinigameQuery,
 } from './reviews.types.js';
 
 export async function getQueue(req: Request, res: Response, next: NextFunction): Promise<void> {
@@ -78,7 +79,7 @@ export async function getFlashcards(
 
 export async function getMinigame(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
-    const result = await reviewsService.getMinigame(req.query.mode);
+    const result = await reviewsService.getMinigame(req.query as MinigameQuery);
     res.json(result);
   } catch (err) {
     next(err);

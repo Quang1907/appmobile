@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 export interface KanjiListQuery {
   jlpt?: string;
+  lessonId?: string;
   radicalId?: string;
   strokes?: string;
   search?: string;

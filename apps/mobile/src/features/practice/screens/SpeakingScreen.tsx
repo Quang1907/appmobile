@@ -12,6 +12,7 @@ import {
   SakuraScreen,
   SakuraStateView,
 } from "../../../components/SakuraPrimitives";
+import { SakuraSelect } from "../../../components/SakuraSelect";
 import { apiRequest } from "../../../lib/api";
 import {
   speakJapanese,
@@ -258,41 +259,36 @@ export default function SpeakingPracticeScreen() {
         </Pressable>
       </View>
 
-      {/* JLPT Level Filter */}
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 8 }}>
-        {JLPT_FILTERS.map((lv) => (
-          <SakuraChip
-            key={lv}
-            label={lv === "ALL" ? "Tất cả JLPT" : lv}
-            active={jlpt === lv}
-            onPress={() => {
-              setJlpt(lv);
-              setLessonId(null);
-            }}
-          />
-        ))}
-      </ScrollView>
-
-      {/* Lesson Filter */}
-      {lessonOptions.length > 0 && (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 4 }}>
-          <SakuraChip
-            label="Mọi bài học"
-            color={theme.secondary}
-            active={lessonId === null}
-            onPress={() => setLessonId(null)}
-          />
-          {lessonOptions.map((ls) => (
-            <SakuraChip
-              key={ls.id}
-              label={`${ls.jlptCode}·B${ls.lessonNumber}`}
-              color={theme.secondary}
-              active={lessonId === ls.id}
-              onPress={() => setLessonId(ls.id)}
-            />
-          ))}
-        </ScrollView>
-      )}
+      {/* JLPT & Lesson Select Dropdowns (compact, no horizontal scroll on Web) */}
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10, marginTop: 10, marginBottom: 4 }}>
+        <SakuraSelect
+          label="Cấp độ JLPT"
+          value={jlpt}
+          searchable={false}
+          options={JLPT_FILTERS.map((lv) => ({
+            value: lv,
+            label: lv === "ALL" ? "Tất cả JLPT" : `JLPT ${lv}`,
+          }))}
+          onChange={(val) => {
+            setJlpt(val as typeof jlpt);
+            setLessonId(null);
+          }}
+        />
+        <SakuraSelect
+          label={`Bài học (${lessonOptions.length} bài)`}
+          value={lessonId === null ? "ALL" : String(lessonId)}
+          searchPlaceholder="Tìm số bài hoặc tên bài..."
+          options={[
+            { value: "ALL", label: "Mọi bài học" },
+            ...lessonOptions.map((ls) => ({
+              value: String(ls.id),
+              label: `${ls.jlptCode} · Bài ${ls.lessonNumber}`,
+              sublabel: ls.titleVi,
+            })),
+          ]}
+          onChange={(val) => setLessonId(val === "ALL" ? null : Number(val))}
+        />
+      </View>
 
       <SakuraStateView
         loading={isLoading}

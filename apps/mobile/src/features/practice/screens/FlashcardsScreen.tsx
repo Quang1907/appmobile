@@ -1,7 +1,8 @@
+import { Ionicons } from '@expo/vector-icons';
 import { useQuery } from '@tanstack/react-query';
 import { useLocalSearchParams } from 'expo-router';
-import React, { useEffect, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   interpolate,
@@ -9,6 +10,7 @@ import Animated, {
   useAnimatedStyle,
   useSharedValue,
   withSpring,
+  withTiming,
 } from 'react-native-reanimated';
 import {
   SakuraButton,
@@ -18,9 +20,19 @@ import {
   SakuraStateView,
   SpeakButton,
 } from '../../../components/SakuraPrimitives';
+import { SakuraSelect } from '../../../components/SakuraSelect';
 import { apiRequest, submitOrQueueReview } from '../../../lib/api';
+import { speakJapanese } from '../../../lib/speech';
 import { useAppStore } from '../../../store/useAppStore';
 import { useSakuraTheme } from '../../../theme/sakuraTheme';
+
+interface LessonQuick {
+  id: number;
+  code: string;
+  jlptCode: string;
+  lessonNumber: number;
+  titleVi: string;
+}
 
 interface FlashcardItem {
   id: number;
@@ -45,6 +57,7 @@ export default function FlashcardsScreen() {
   const params = useLocalSearchParams<{
     type?: string;
     jlpt?: string;
+    lessonId?: string;
     topic?: string;
     wordType?: string;
     parentCategory?: string;
@@ -57,18 +70,22 @@ export default function FlashcardsScreen() {
     params.type === 'kanji' ? 'kanji' : 'vocabulary'
   );
   const [jlpt, setJlpt] = useState(params.jlpt || 'ALL');
+  const [lessonId, setLessonId] = useState<string>(params.lessonId || 'ALL');
   const [topic, setTopic] = useState(params.topic || 'ALL');
   const [wordType, setWordType] = useState(params.wordType || 'ALL');
   const [parentCategory, setParentCategory] = useState(params.parentCategory || 'ALL');
   const [verbGroup, setVerbGroup] = useState(params.verbGroup || 'ALL');
   const [transitivity, setTransitivity] = useState(params.transitivity || 'ALL');
   const [scopeTitle, setScopeTitle] = useState(params.title || '');
+  const [autoSpeakOnFlip, setAutoSpeakOnFlip] = useState(true);
+  const [showFilters, setShowFilters] = useState(false);
   const [idx, setIdx] = useState(0);
   const [flipped, setFlipped] = useState(false);
 
   useEffect(() => {
     if (params.type === 'kanji' || params.type === 'vocabulary') setDeckType(params.type);
     if (params.jlpt) setJlpt(params.jlpt);
+    if (params.lessonId) setLessonId(params.lessonId);
     if (params.topic) setTopic(params.topic);
     if (params.wordType) setWordType(params.wordType);
     if (params.parentCategory) setParentCategory(params.parentCategory);
@@ -80,6 +97,7 @@ export default function FlashcardsScreen() {
   }, [
     params.type,
     params.jlpt,
+    params.lessonId,
     params.topic,
     params.wordType,
     params.parentCategory,
@@ -89,6 +107,20 @@ export default function FlashcardsScreen() {
   ]);
 
   const translateX = useSharedValue(0);
+  const flipProgress = useSharedValue(0);
+
+  useEffect(() => {
+    flipProgress.value = withTiming(flipped ? 1 : 0, { duration: 360 });
+  }, [flipped, flipProgress]);
+
+  const lessonsQuery = useQuery({
+    queryKey: ['jlpt-lessons-fc', jlpt],
+    staleTime: 60_000,
+    queryFn: () =>
+      apiRequest<{ lessons: LessonQuick[] }>(
+        `/jlpt/lessons${jlpt !== 'ALL' ? `?jlpt=${jlpt}` : ''}`
+      ),
+  });
 
   const taxQuery = useQuery({
     queryKey: ['vocabulary-taxonomy-fc'],
@@ -98,10 +130,11 @@ export default function FlashcardsScreen() {
   });
 
   const { data, isLoading, error, refetch } = useQuery({
-    queryKey: ['flashcards', deckType, jlpt, topic, wordType, parentCategory, verbGroup, transitivity],
+    queryKey: ['flashcards', deckType, jlpt, lessonId, topic, wordType, parentCategory, verbGroup, transitivity],
     queryFn: () => {
       const qs = new URLSearchParams({ type: deckType });
       if (jlpt !== 'ALL') qs.set('jlpt', jlpt);
+      if (lessonId !== 'ALL') qs.set('lessonId', lessonId);
       if (deckType === 'vocabulary') {
         if (topic !== 'ALL') qs.set('topic', topic);
         if (wordType !== 'ALL') qs.set('wordType', wordType);
@@ -122,6 +155,7 @@ export default function FlashcardsScreen() {
   };
 
   const clearCategoryFilters = () => {
+    setLessonId('ALL');
     setTopic('ALL');
     setWordType('ALL');
     setParentCategory('ALL');
@@ -129,6 +163,14 @@ export default function FlashcardsScreen() {
     setTransitivity('ALL');
     setScopeTitle('');
     resetDeckState();
+  };
+
+  const handleToggleFlip = () => {
+    const nextFlipped = !flipped;
+    setFlipped(nextFlipped);
+    if (autoSpeakOnFlip && current) {
+      speakJapanese(current.frontJa);
+    }
   };
 
   const advanceCard = (remembered: boolean) => {
@@ -166,7 +208,24 @@ export default function FlashcardsScreen() {
     };
   });
 
+  const frontFlipStyle = useAnimatedStyle(() => {
+    const rotateY = interpolate(flipProgress.value, [0, 1], [0, 180]);
+    return {
+      transform: [{ perspective: 1000 }, { rotateY: `${rotateY}deg` }],
+      backfaceVisibility: 'hidden',
+    };
+  });
+
+  const backFlipStyle = useAnimatedStyle(() => {
+    const rotateY = interpolate(flipProgress.value, [0, 1], [180, 360]);
+    return {
+      transform: [{ perspective: 1000 }, { rotateY: `${rotateY}deg` }],
+      backfaceVisibility: 'hidden',
+    };
+  });
+
   const hasCategoryScope =
+    lessonId !== 'ALL' ||
     topic !== 'ALL' ||
     wordType !== 'ALL' ||
     parentCategory !== 'ALL' ||
@@ -191,119 +250,159 @@ export default function FlashcardsScreen() {
       ) : null}
 
       <SakuraCard style={{ marginBottom: 12, padding: 12 }}>
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
-          <SakuraChip
-            label="Từ vựng"
-            active={deckType === 'vocabulary'}
-            onPress={() => {
-              setDeckType('vocabulary');
-              resetDeckState();
-            }}
-          />
-          <SakuraChip
-            label="Kanji"
-            active={deckType === 'kanji'}
-            onPress={() => {
-              setDeckType('kanji');
-              resetDeckState();
-            }}
-          />
-          {['ALL', 'N5', 'N4', 'N3', 'N2', 'N1'].map((lvl) => (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center' }}>
             <SakuraChip
-              key={lvl}
-              label={lvl === 'ALL' ? 'Mọi JLPT' : lvl}
-              color={theme.secondary}
-              active={jlpt === lvl}
+              label="Từ vựng"
+              active={deckType === 'vocabulary'}
               onPress={() => {
-                setJlpt(lvl);
+                setDeckType('vocabulary');
                 resetDeckState();
               }}
             />
-          ))}
+            <SakuraChip
+              label="Kanji"
+              active={deckType === 'kanji'}
+              onPress={() => {
+                setDeckType('kanji');
+                resetDeckState();
+              }}
+            />
+            <SakuraChip
+              label={autoSpeakOnFlip ? '🔊 Tự đọc: BẬT' : '🔇 Tự đọc: TẮT'}
+              color={theme.primary}
+              active={autoSpeakOnFlip}
+              onPress={() => setAutoSpeakOnFlip((v) => !v)}
+            />
+          </View>
+
+          <Pressable
+            onPress={() => setShowFilters((v) => !v)}
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 6,
+              paddingHorizontal: 12,
+              paddingVertical: 7,
+              borderRadius: 999,
+              borderWidth: 1,
+              borderColor: showFilters ? theme.primary : theme.border,
+              backgroundColor: showFilters ? theme.primarySoft : theme.bg,
+            }}
+          >
+            <Ionicons name="options-outline" size={15} color={showFilters ? theme.primary : theme.textSecondary} />
+            <Text style={{ fontSize: 12.5, fontWeight: '800', color: showFilters ? theme.primary : theme.text }}>
+              {showFilters ? 'Ẩn bộ lọc' : 'Bộ lọc'}
+            </Text>
+            <Ionicons name={showFilters ? 'chevron-up' : 'chevron-down'} size={14} color={showFilters ? theme.primary : theme.textMuted} />
+          </Pressable>
         </View>
 
-        {deckType === 'vocabulary' && (
-          <>
-            <Text style={{ fontSize: 11.5, fontWeight: '800', color: theme.textMuted, marginTop: 4, marginBottom: 4 }}>
-              Lọc nhanh theo Chủ đề:
-            </Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-              <SakuraChip
-                label="Mọi chủ đề"
-                active={topic === 'ALL'}
-                onPress={() => {
-                  setTopic('ALL');
-                  setScopeTitle('');
+        {showFilters && (
+          <View style={{ marginTop: 10, gap: 10 }}>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
+              <SakuraSelect
+                label="Cấp độ JLPT"
+                value={jlpt}
+                searchable={false}
+                options={[
+                  { value: 'ALL', label: 'Mọi cấp độ JLPT' },
+                  { value: 'N5', label: 'JLPT N5' },
+                  { value: 'N4', label: 'JLPT N4' },
+                  { value: 'N3', label: 'JLPT N3' },
+                  { value: 'N2', label: 'JLPT N2' },
+                  { value: 'N1', label: 'JLPT N1' },
+                ]}
+                onChange={(val) => {
+                  setJlpt(val);
+                  setLessonId('ALL');
                   resetDeckState();
                 }}
               />
-              {(taxQuery.data?.topics ?? []).map((tp) => (
-                <SakuraChip
-                  key={tp.slug}
-                  label={tp.nameVi}
-                  color={tp.colorHex}
-                  active={topic === tp.slug}
-                  onPress={() => {
-                    setTopic(tp.slug);
-                    setScopeTitle(`Chủ đề: ${tp.nameVi}`);
+              <SakuraSelect
+                label={`Bài học (${lessonsQuery.data?.lessons.length ?? 0} bài)`}
+                value={lessonId}
+                searchPlaceholder="Tìm số bài hoặc tên bài..."
+                options={[
+                  { value: 'ALL', label: 'Tất cả bài học' },
+                  ...(lessonsQuery.data?.lessons ?? []).map((ls) => ({
+                    value: String(ls.id),
+                    label: `${ls.jlptCode} · Bài ${ls.lessonNumber}`,
+                    sublabel: ls.titleVi,
+                  })),
+                ]}
+                onChange={(val, opt) => {
+                  setLessonId(val);
+                  setScopeTitle(val === 'ALL' ? '' : `${opt.label}${opt.sublabel ? `: ${opt.sublabel}` : ''}`);
+                  resetDeckState();
+                }}
+              />
+            </View>
+
+            {deckType === 'vocabulary' && (
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
+                <SakuraSelect
+                  label="Chủ đề"
+                  value={topic}
+                  searchPlaceholder="Tìm chủ đề..."
+                  options={[
+                    { value: 'ALL', label: 'Mọi chủ đề' },
+                    ...(taxQuery.data?.topics ?? []).map((tp) => ({
+                      value: tp.slug,
+                      label: tp.nameVi,
+                    })),
+                  ]}
+                  onChange={(val, opt) => {
+                    setTopic(val);
+                    setScopeTitle(val === 'ALL' ? '' : `Chủ đề: ${opt.label}`);
                     resetDeckState();
                   }}
                 />
-              ))}
-            </ScrollView>
-
-            <Text style={{ fontSize: 11.5, fontWeight: '800', color: theme.textMuted, marginTop: 4, marginBottom: 4 }}>
-              Lọc theo Loại từ & Nhóm động từ:
-            </Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-              {[
-                { k: 'ALL', l: 'Mọi nhóm ĐT' },
-                { k: '1', l: 'ĐT Nhóm 1 (五段)' },
-                { k: '2', l: 'ĐT Nhóm 2 (一段)' },
-                { k: '3', l: 'ĐT Nhóm 3 (する/来る)' },
-              ].map((vg) => (
-                <SakuraChip
-                  key={`vg-${vg.k}`}
-                  label={vg.l}
-                  color={theme.secondary}
-                  active={verbGroup === vg.k}
-                  onPress={() => {
-                    setVerbGroup(vg.k);
-                    if (vg.k !== 'ALL') {
+                <SakuraSelect
+                  label="Nhóm động từ"
+                  value={verbGroup}
+                  searchable={false}
+                  options={[
+                    { value: 'ALL', label: 'Mọi nhóm động từ' },
+                    { value: '1', label: 'ĐT Nhóm 1 (五段)' },
+                    { value: '2', label: 'ĐT Nhóm 2 (一段)' },
+                    { value: '3', label: 'ĐT Nhóm 3 (する/来る)' },
+                  ]}
+                  onChange={(val, opt) => {
+                    setVerbGroup(val);
+                    if (val !== 'ALL') {
                       setWordType('ALL');
                       setParentCategory('verb');
-                      setScopeTitle(vg.l);
+                      setScopeTitle(opt.label);
                     }
                     resetDeckState();
                   }}
                 />
-              ))}
-              {[
-                { k: 'ALL', l: 'Mọi loại từ' },
-                { k: 'noun_common', l: 'Danh từ' },
-                { k: 'noun_suru', l: 'Danh từ する' },
-                { k: 'adj_i', l: 'Tính từ い' },
-                { k: 'adj_na', l: 'Tính từ な' },
-                { k: 'adverb', l: 'Trạng từ' },
-              ].map((wt) => (
-                <SakuraChip
-                  key={`wt-${wt.k}`}
-                  label={wt.l}
-                  color={theme.sky}
-                  active={wordType === wt.k}
-                  onPress={() => {
-                    setWordType(wt.k);
-                    if (wt.k !== 'ALL') {
+                <SakuraSelect
+                  label="Loại từ"
+                  value={wordType}
+                  searchable={false}
+                  options={[
+                    { value: 'ALL', label: 'Mọi loại từ' },
+                    { value: 'noun_common', label: 'Danh từ' },
+                    { value: 'noun_suru', label: 'Danh từ する' },
+                    { value: 'adj_i', label: 'Tính từ い' },
+                    { value: 'adj_na', label: 'Tính từ な' },
+                    { value: 'adverb', label: 'Trạng từ' },
+                  ]}
+                  onChange={(val, opt) => {
+                    setWordType(val);
+                    if (val !== 'ALL') {
                       setVerbGroup('ALL');
                       setParentCategory('ALL');
-                      setScopeTitle(`Loại từ: ${wt.l}`);
+                      setScopeTitle(`Loại từ: ${opt.label}`);
                     }
                     resetDeckState();
                   }}
                 />
-              ))}
-            </ScrollView>
-          </>
+              </View>
+            )}
+          </View>
         )}
       </SakuraCard>
 
@@ -323,40 +422,54 @@ export default function FlashcardsScreen() {
 
             <GestureDetector gesture={panGesture}>
               <Animated.View style={cardAnimStyle}>
-                <Pressable onPress={() => setFlipped((f) => !f)}>
-                  <SakuraCard style={[styles.flashcard, { borderColor: flipped ? theme.secondary : theme.primary, borderWidth: 2 }]}>
-                    <Text style={{ fontSize: 12.5, fontWeight: '800', color: theme.secondary, textAlign: 'center' }}>
-                      {current.badge}
-                    </Text>
-                    <Text style={[styles.frontText, { color: theme.text }]}>{current.frontJa}</Text>
-                    <SpeakButton text={current.frontJa} label="Nghe" />
+                <Pressable onPress={handleToggleFlip}>
+                  <View style={styles.flipContainer}>
+                    {/* Mặt trước thẻ */}
+                    <Animated.View style={[styles.flipFace, frontFlipStyle, { zIndex: flipped ? 0 : 1 }]}>
+                      <SakuraCard style={[styles.flashcard, { borderColor: theme.primary, borderWidth: 2 }]}>
+                        <Text style={{ fontSize: 12.5, fontWeight: '800', color: theme.secondary, textAlign: 'center' }}>
+                          {current.badge}
+                        </Text>
+                        <Text style={[styles.frontText, { color: theme.text }]}>{current.frontJa}</Text>
+                        <SpeakButton text={current.frontJa} label="Nghe" />
+                        <Text style={{ fontSize: 13.5, color: theme.textMuted, marginTop: 24 }}>
+                          👆 Chạm để lật thẻ {autoSpeakOnFlip ? '(tự động đọc)' : ''} · Vuốt trái / phải
+                        </Text>
+                      </SakuraCard>
+                    </Animated.View>
 
-                    {flipped ? (
-                      <View style={styles.backArea}>
-                        <Text style={{ fontSize: 20, fontWeight: '900', color: theme.primary, textAlign: 'center' }}>
-                          {current.reading}
+                    {/* Mặt sau thẻ */}
+                    <Animated.View style={[styles.flipFace, styles.flipBackFace, backFlipStyle, { zIndex: flipped ? 1 : 0 }]}>
+                      <SakuraCard style={[styles.flashcard, { borderColor: theme.secondary, borderWidth: 2 }]}>
+                        <Text style={{ fontSize: 12, fontWeight: '800', color: theme.secondary, textAlign: 'center' }}>
+                          {current.badge}
                         </Text>
-                        {current.romaji && <Text style={{ fontSize: 13, color: theme.textMuted }}>{current.romaji}</Text>}
-                        {current.hanViet && (
-                          <Text style={{ fontSize: 14, fontWeight: '800', color: theme.secondary, marginTop: 4 }}>
-                            【{current.hanViet}】
-                          </Text>
-                        )}
-                        <Text style={{ fontSize: 21, fontWeight: '900', color: theme.text, marginTop: 10, textAlign: 'center' }}>
-                          {current.backVi}
+                        <Text style={{ fontSize: 28, fontWeight: '900', color: theme.text, marginTop: 6, textAlign: 'center' }}>
+                          {current.frontJa}
                         </Text>
-                        {current.hintVi && (
-                          <Text style={{ fontSize: 12.5, color: theme.textSecondary, textAlign: 'center', marginTop: 8 }}>
-                            💡 {current.hintVi}
+                        <SpeakButton text={current.frontJa} label="Nghe lại" />
+                        <View style={styles.backArea}>
+                          <Text style={{ fontSize: 20, fontWeight: '900', color: theme.primary, textAlign: 'center' }}>
+                            {current.reading}
                           </Text>
-                        )}
-                      </View>
-                    ) : (
-                      <Text style={{ fontSize: 13.5, color: theme.textMuted, marginTop: 28 }}>
-                        👆 Chạm để lật thẻ hoặc vuốt trái / phải
-                      </Text>
-                    )}
-                  </SakuraCard>
+                          {current.romaji && <Text style={{ fontSize: 13, color: theme.textMuted }}>{current.romaji}</Text>}
+                          {current.hanViet && (
+                            <Text style={{ fontSize: 14, fontWeight: '800', color: theme.secondary, marginTop: 4 }}>
+                              【{current.hanViet}】
+                            </Text>
+                          )}
+                          <Text style={{ fontSize: 21, fontWeight: '900', color: theme.text, marginTop: 10, textAlign: 'center' }}>
+                            {current.backVi}
+                          </Text>
+                          {current.hintVi && (
+                            <Text style={{ fontSize: 12.5, color: theme.textSecondary, textAlign: 'center', marginTop: 8 }}>
+                              💡 {current.hintVi}
+                            </Text>
+                          )}
+                        </View>
+                      </SakuraCard>
+                    </Animated.View>
+                  </View>
                 </Pressable>
               </Animated.View>
             </GestureDetector>
@@ -373,7 +486,10 @@ export default function FlashcardsScreen() {
 }
 
 const styles = StyleSheet.create({
-  flashcard: { minHeight: 295, alignItems: 'center', justifyContent: 'center', padding: 24 },
+  flipContainer: { minHeight: 320, position: 'relative' },
+  flipFace: { width: '100%' },
+  flipBackFace: { position: 'absolute', top: 0, left: 0, right: 0 },
+  flashcard: { minHeight: 315, alignItems: 'center', justifyContent: 'center', padding: 22 },
   frontText: { fontSize: 46, fontWeight: '900', marginVertical: 16, textAlign: 'center' },
-  backArea: { alignItems: 'center', marginTop: 18, paddingTop: 14, borderTopWidth: 1, borderTopColor: '#F3C7D9', width: '100%' },
+  backArea: { alignItems: 'center', marginTop: 12, paddingTop: 12, borderTopWidth: 1, borderTopColor: '#F3C7D9', width: '100%' },
 });

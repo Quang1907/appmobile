@@ -52,13 +52,29 @@ export async function findStarterVocabularyCards(userId: number) {
   );
 }
 
-export async function findRandomKanjiFlashcards(jlpt: string | null, limitNum: number) {
+export async function findRandomKanjiFlashcards(
+  jlpt: string | null,
+  lessonId: number | null,
+  limitNum: number
+) {
+  const conds: string[] = ['k.is_official = 1'];
+  const params: unknown[] = [];
+  if (jlpt) {
+    conds.push('jl.code = ?');
+    params.push(jlpt);
+  }
+  if (lessonId) {
+    conds.push(
+      'EXISTS (SELECT 1 FROM kanji_vocabulary kv JOIN vocabulary v ON v.id = kv.vocabulary_id WHERE kv.kanji_id = k.id AND v.lesson_id = ?)'
+    );
+    params.push(lessonId);
+  }
   return queryRows(
     `SELECT k.id, k.character_ja, k.han_viet, k.meaning_vi, k.mnemonic_vi, k.stroke_count, jl.code AS jlpt_code
      FROM kanji k JOIN jlpt_levels jl ON jl.id = k.jlpt_level_id
-     ${jlpt ? 'WHERE jl.code = ?' : ''}
+     WHERE ${conds.join(' AND ')}
      ORDER BY RAND() LIMIT ?`,
-    jlpt ? [jlpt, limitNum] : [limitNum]
+    [...params, limitNum]
   );
 }
 
@@ -82,20 +98,103 @@ export async function findRandomVocabularyFlashcards(
   );
 }
 
-export async function findConjugationMinigameRows() {
+export async function findConjugationMinigameRows(
+  jlpt: string | null,
+  lessonId: number | null,
+  limitNum: number
+) {
+  const conds: string[] = ["v.is_official = 1", "vc.form_code IN ('ta', 'te', 'nai', 'potential')"];
+  const params: unknown[] = [];
+  if (jlpt) {
+    conds.push('jl.code = ?');
+    params.push(jlpt);
+  }
+  if (lessonId) {
+    conds.push('v.lesson_id = ?');
+    params.push(lessonId);
+  }
   return queryRows(
-    `SELECT v.id, v.kanji, v.hiragana, v.primary_meaning_vi, vc.form_code, vc.form_name_vi, vc.conjugated_kanji, vc.conjugated_kana
+    `SELECT v.id, v.kanji, v.hiragana, v.primary_meaning_vi, jl.code AS jlpt_code,
+            vc.form_code, vc.form_name_vi, vc.conjugated_kanji, vc.conjugated_kana
      FROM vocabulary v
+     JOIN jlpt_levels jl ON jl.id = v.jlpt_level_id
      JOIN verb_conjugations vc ON vc.vocabulary_id = v.id
-     WHERE vc.form_code IN ('ta', 'te', 'nai', 'potential')
-     ORDER BY RAND() LIMIT 12`
+     WHERE ${conds.join(' AND ')}
+     ORDER BY RAND() LIMIT ?`,
+    [...params, limitNum]
   );
 }
 
-export async function findVocabMatchMinigameRows() {
+export async function findVocabMatchMinigameRows(
+  jlpt: string | null,
+  lessonId: number | null,
+  limitNum: number
+) {
+  const conds: string[] = ['v.is_official = 1'];
+  const params: unknown[] = [];
+  if (jlpt) {
+    conds.push('jl.code = ?');
+    params.push(jlpt);
+  }
+  if (lessonId) {
+    conds.push('v.lesson_id = ?');
+    params.push(lessonId);
+  }
   return queryRows(
-    `SELECT v.id, v.kanji, v.hiragana, v.primary_meaning_vi, jl.code AS jlpt_code
+    `SELECT v.id, v.kanji, v.hiragana, v.primary_meaning_vi, v.usage_note_vi, jl.code AS jlpt_code
      FROM vocabulary v JOIN jlpt_levels jl ON jl.id = v.jlpt_level_id
-     ORDER BY RAND() LIMIT 12`
+     WHERE ${conds.join(' AND ')}
+     ORDER BY RAND() LIMIT ?`,
+    [...params, limitNum]
+  );
+}
+
+export async function findKanjiMinigameRows(
+  jlpt: string | null,
+  lessonId: number | null,
+  limitNum: number
+) {
+  const conds: string[] = ['k.is_official = 1'];
+  const params: unknown[] = [];
+  if (jlpt) {
+    conds.push('jl.code = ?');
+    params.push(jlpt);
+  }
+  if (lessonId) {
+    conds.push(
+      'EXISTS (SELECT 1 FROM kanji_vocabulary kv JOIN vocabulary v ON v.id = kv.vocabulary_id WHERE kv.kanji_id = k.id AND v.lesson_id = ?)'
+    );
+    params.push(lessonId);
+  }
+  return queryRows(
+    `SELECT k.id, k.character_ja, k.han_viet, k.meaning_vi, k.stroke_count, k.mnemonic_vi, jl.code AS jlpt_code
+     FROM kanji k JOIN jlpt_levels jl ON jl.id = k.jlpt_level_id
+     WHERE ${conds.join(' AND ')}
+     ORDER BY RAND() LIMIT ?`,
+    [...params, limitNum]
+  );
+}
+
+export async function findGrammarMinigameRows(
+  jlpt: string | null,
+  lessonId: number | null,
+  limitNum: number
+) {
+  const conds: string[] = ['g.is_official = 1'];
+  const params: unknown[] = [];
+  if (jlpt) {
+    conds.push('jl.code = ?');
+    params.push(jlpt);
+  }
+  if (lessonId) {
+    conds.push('g.lesson_id = ?');
+    params.push(lessonId);
+  }
+  return queryRows(
+    `SELECT g.id, g.title_ja, g.title_romaji, g.meaning_vi, g.summary_vi, jl.code AS jlpt_code
+     FROM grammar g JOIN jlpt_levels jl ON jl.id = g.jlpt_level_id
+     WHERE ${conds.join(' AND ')}
+     ORDER BY RAND() LIMIT ?`,
+    [...params, limitNum]
   );
 }

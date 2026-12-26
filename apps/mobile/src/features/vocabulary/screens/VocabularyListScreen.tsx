@@ -132,7 +132,16 @@ interface VocabListItem {
   studyStatus: string;
 }
 
-type HubSection = 'topics' | 'wordTypes' | 'verbGroups' | 'jlpt';
+type HubSection = 'lessons' | 'topics' | 'wordTypes' | 'verbGroups' | 'jlpt';
+
+interface VocabLessonOption {
+  id: number;
+  code: string;
+  jlptCode: string;
+  lessonNumber: number;
+  titleVi: string;
+  vocabCount?: number;
+}
 
 function mapTopicIcon(icon: string): keyof typeof Ionicons.glyphMap {
   const map: Record<string, keyof typeof Ionicons.glyphMap> = {
@@ -190,6 +199,7 @@ export default function VocabularyBrowserScreen() {
 
   // Multi-condition simultaneous filters
   const [jlpt, setJlpt] = useState<string>('ALL');
+  const [lessonId, setLessonId] = useState<string>('ALL');
   const [parentCategory, setParentCategory] = useState<string>('ALL');
   const [wordType, setWordType] = useState<string>('ALL');
   const [verbGroup, setVerbGroup] = useState<string>('ALL');
@@ -247,7 +257,16 @@ export default function VocabularyBrowserScreen() {
 
   useEffect(() => {
     setPage(1);
-  }, [jlpt, parentCategory, wordType, verbGroup, transitivity, lessonFrom, lessonTo, topic, studyStatus, sortBy, search]);
+  }, [jlpt, lessonId, parentCategory, wordType, verbGroup, transitivity, lessonFrom, lessonTo, topic, studyStatus, sortBy, search]);
+
+  const lessonsQuery = useQuery({
+    queryKey: ['jlpt-lessons-vocab', jlpt],
+    staleTime: 60_000,
+    queryFn: () =>
+      apiRequest<{ lessons: VocabLessonOption[] }>(
+        `/jlpt/lessons${jlpt !== 'ALL' ? `?jlpt=${jlpt}` : ''}`
+      ),
+  });
 
   // Live Taxonomy API (Topics, 17 Word Types, 3 Verb Groups, Transitivity, JLPT + User Mastery)
   const taxonomyQuery = useQuery({
@@ -261,6 +280,7 @@ export default function VocabularyBrowserScreen() {
     queryKey: [
       'vocabulary',
       jlpt,
+      lessonId,
       parentCategory,
       wordType,
       verbGroup,
@@ -277,6 +297,7 @@ export default function VocabularyBrowserScreen() {
     queryFn: async () => {
       const qs = new URLSearchParams();
       if (jlpt !== 'ALL') qs.set('jlpt', jlpt);
+      if (lessonId !== 'ALL') qs.set('lessonId', lessonId);
       if (parentCategory !== 'ALL') qs.set('parentCategory', parentCategory);
       if (wordType !== 'ALL') qs.set('wordType', wordType);
       if (verbGroup !== 'ALL') qs.set('verbGroup', verbGroup);
@@ -557,9 +578,10 @@ export default function VocabularyBrowserScreen() {
             </ScrollView>
           </SakuraCard>
 
-          {/* 4 Taxonomy Dimension Tabs */}
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 12 }}>
+          {/* 5 Taxonomy Dimension Tabs (wrapped cleanly for Web & Mobile, no horizontal scroll needed) */}
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
             {[
+              { k: 'lessons', l: `📚 Theo Bài Học (${lessonsQuery.data?.lessons.length ?? 0})` },
               { k: 'topics', l: `🌸 Chủ đề (${tax.topics.length})` },
               { k: 'wordTypes', l: `🏷️ Loại từ (${tax.wordTypes.length})` },
               { k: 'verbGroups', l: '⚡ Nhóm ĐT & Tự/Tha' },
@@ -573,6 +595,7 @@ export default function VocabularyBrowserScreen() {
                   style={[
                     styles.dimTab,
                     {
+                      marginRight: 0,
                       backgroundColor: active ? theme.secondary : theme.card,
                       borderColor: active ? theme.secondary : theme.border,
                     },
@@ -584,7 +607,70 @@ export default function VocabularyBrowserScreen() {
                 </Pressable>
               );
             })}
-          </ScrollView>
+          </View>
+
+          {/* SECTION 0: BY LESSON */}
+          {hubSection === 'lessons' && (
+            <View style={styles.hubGrid}>
+              {(lessonsQuery.data?.lessons ?? []).map((ls) => (
+                <SakuraCard
+                  key={ls.id}
+                  onPress={() => {
+                    setLessonId(String(ls.id));
+                    setTopic('ALL');
+                    setWordType('ALL');
+                    setParentCategory('ALL');
+                    setVerbGroup('ALL');
+                    setTransitivity('ALL');
+                    setViewMode('list');
+                  }}
+                  style={[
+                    styles.hubCard,
+                    { width: isTwoCol ? '48.8%' : '100%', borderLeftWidth: 4, borderLeftColor: theme.primary },
+                  ]}
+                >
+                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+                    <Text style={{ fontSize: 15, fontWeight: '900', color: theme.text }}>
+                      Bài {ls.lessonNumber}
+                    </Text>
+                    <JlptBadge level={ls.jlptCode} />
+                  </View>
+                  <Text style={{ fontSize: 13, color: theme.textSecondary, marginBottom: 8 }} numberOfLines={2}>
+                    {ls.titleVi}
+                  </Text>
+                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                    <Text style={{ fontSize: 12, fontWeight: '800', color: theme.primary }}>
+                      {ls.vocabCount ?? 0} từ vựng →
+                    </Text>
+                    <Pressable
+                      onPress={(e) => {
+                        e.stopPropagation();
+                        router.push({
+                          pathname: '/flashcards',
+                          params: {
+                            type: 'vocabulary',
+                            jlpt: ls.jlptCode,
+                            lessonId: String(ls.id),
+                            title: `${ls.jlptCode} · Bài ${ls.lessonNumber}: ${ls.titleVi}`,
+                          },
+                        });
+                      }}
+                      style={{
+                        paddingHorizontal: 10,
+                        paddingVertical: 5,
+                        borderRadius: 999,
+                        backgroundColor: theme.secondarySoft,
+                      }}
+                    >
+                      <Text style={{ fontSize: 11.5, fontWeight: '800', color: theme.secondary }}>
+                        🃏 Flashcard
+                      </Text>
+                    </Pressable>
+                  </View>
+                </SakuraCard>
+              ))}
+            </View>
+          )}
 
           {/* SECTION 1: TOPICS */}
           {hubSection === 'topics' && (

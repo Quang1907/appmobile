@@ -18,6 +18,7 @@ import {
   SakuraStateView,
   SpeakButton,
 } from '../../../components/SakuraPrimitives';
+import { SakuraSelect } from '../../../components/SakuraSelect';
 import { apiRequest } from '../../../lib/api';
 import { useSakuraTheme } from '../../../theme/sakuraTheme';
 
@@ -292,82 +293,67 @@ export default function ConjugationTrainerScreen() {
         }
       />
 
-      {/* Filter Bar (Verb Group / Adjective Type / JLPT / Transitivity) */}
+      {/* Filter Bar (Compact Select Dropdowns — zero horizontal scroll on Web) */}
       <SakuraCard style={{ marginTop: 12, padding: 12 }}>
-        <Text style={{ fontSize: 12, fontWeight: '800', color: theme.textMuted, marginBottom: 6 }}>
-          Nhóm động từ & Loại từ:
-        </Text>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-          {[
-            { k: 'ALL', l: 'Tất cả ĐT' },
-            { k: '1', l: 'Nhóm 1 (五段)' },
-            { k: '2', l: 'Nhóm 2 (一段)' },
-            { k: '3', l: 'Nhóm 3 (する/来る)' },
-          ].map((g) => (
-            <SakuraChip
-              key={g.k}
-              label={g.l}
-              color={theme.secondary}
-              active={verbGroup === g.k && wordType === 'ALL'}
-              onPress={() => {
-                setVerbGroup(g.k);
-                setWordType('ALL');
-                resetFilterSession();
-              }}
-            />
-          ))}
-          {[
-            { k: 'adj_i', l: 'Tính từ い' },
-            { k: 'adj_na', l: 'Tính từ な' },
-          ].map((wt) => (
-            <SakuraChip
-              key={wt.k}
-              label={wt.l}
-              color={theme.success}
-              active={wordType === wt.k}
-              onPress={() => {
-                setWordType(wt.k);
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
+          <SakuraSelect
+            label="Nhóm động từ & Loại từ"
+            value={wordType !== 'ALL' ? wordType : verbGroup}
+            searchable={false}
+            options={[
+              { value: 'ALL', label: 'Tất cả Động từ' },
+              { value: '1', label: 'Nhóm 1 (五段)' },
+              { value: '2', label: 'Nhóm 2 (一段)' },
+              { value: '3', label: 'Nhóm 3 (する/来る)' },
+              { value: 'adj_i', label: 'Tính từ い' },
+              { value: 'adj_na', label: 'Tính từ な' },
+            ]}
+            onChange={(val) => {
+              if (val === 'adj_i' || val === 'adj_na') {
+                setWordType(val);
                 setVerbGroup('ALL');
                 setTransitivity('ALL');
+              } else {
+                setWordType('ALL');
+                setVerbGroup(val);
+              }
+              resetFilterSession();
+            }}
+          />
+          <SakuraSelect
+            label="Cấp độ JLPT"
+            value={jlpt}
+            searchable={false}
+            options={[
+              { value: 'ALL', label: 'Mọi JLPT' },
+              { value: 'N5', label: 'JLPT N5' },
+              { value: 'N4', label: 'JLPT N4' },
+              { value: 'N3', label: 'JLPT N3' },
+              { value: 'N2', label: 'JLPT N2' },
+              { value: 'N1', label: 'JLPT N1' },
+            ]}
+            onChange={(val) => {
+              setJlpt(val);
+              resetFilterSession();
+            }}
+          />
+          {wordType === 'ALL' && (
+            <SakuraSelect
+              label="Tự / Tha động từ"
+              value={transitivity}
+              searchable={false}
+              options={[
+                { value: 'ALL', label: 'Mọi Tự/Tha' },
+                { value: 'transitive', label: 'Tha ĐT (他動詞)' },
+                { value: 'intransitive', label: 'Tự ĐT (自動詞)' },
+              ]}
+              onChange={(val) => {
+                setTransitivity(val);
                 resetFilterSession();
               }}
             />
-          ))}
-        </ScrollView>
-
-        <Text style={{ fontSize: 12, fontWeight: '800', color: theme.textMuted, marginTop: 6, marginBottom: 6 }}>
-          Cấp độ JLPT & Tự/Tha động từ:
-        </Text>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-          {['ALL', 'N5', 'N4', 'N3', 'N2', 'N1'].map((lvl) => (
-            <SakuraChip
-              key={lvl}
-              label={lvl === 'ALL' ? 'Mọi JLPT' : lvl}
-              active={jlpt === lvl}
-              onPress={() => {
-                setJlpt(lvl);
-                resetFilterSession();
-              }}
-            />
-          ))}
-          {wordType === 'ALL' &&
-            [
-              { k: 'ALL', l: 'Mọi Tự/Tha' },
-              { k: 'transitive', l: 'Tha ĐT (他動詞)' },
-              { k: 'intransitive', l: 'Tự ĐT (自動詞)' },
-            ].map((tr) => (
-              <SakuraChip
-                key={tr.k}
-                label={tr.l}
-                color={theme.sky}
-                active={transitivity === tr.k}
-                onPress={() => {
-                  setTransitivity(tr.k);
-                  resetFilterSession();
-                }}
-              />
-            ))}
-        </ScrollView>
+          )}
+        </View>
       </SakuraCard>
 
       <SakuraStateView

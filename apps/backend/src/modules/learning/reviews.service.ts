@@ -3,6 +3,9 @@ import * as reviewsRepo from './reviews.repository.js';
 import type {
   FlashcardsQuery,
   GenerateReviewExercisesInput,
+  MinigameMode,
+  MinigameQuery,
+  MinigameSection,
   SubmitReviewInput,
 } from './reviews.types.js';
 import {
@@ -167,7 +170,11 @@ export async function getFlashcards(query: FlashcardsQuery) {
   const limitNum = Math.min(50, Math.max(5, parseInt(String(query.limit ?? '25'), 10) || 25));
 
   if (type === 'kanji') {
-    const rows = await reviewsRepo.findRandomKanjiFlashcards(jlpt, limitNum);
+    const lessonId =
+      typeof query.lessonId === 'string' && /^\d+$/.test(query.lessonId)
+        ? Number(query.lessonId)
+        : null;
+    const rows = await reviewsRepo.findRandomKanjiFlashcards(jlpt, lessonId, limitNum);
     return {
       type: 'kanji',
       cards: rows.map((k) => ({
@@ -243,41 +250,104 @@ export async function getFlashcards(query: FlashcardsQuery) {
   };
 }
 
-export async function getMinigame(modeRaw: unknown) {
-  const mode = modeRaw === 'conjugation' ? 'conjugation' : 'vocab_match';
+export async function getMinigame(query: MinigameQuery) {
+  const mode: MinigameMode =
+    query.mode === 'conjugation' ||
+    query.mode === 'kanji_match' ||
+    query.mode === 'grammar_match'
+      ? query.mode
+      : 'vocab_match';
+  const section: MinigameSection =
+    query.section === 'learn' || query.section === 'drill' ? query.section : 'review';
+  const timerSeconds = section === 'learn' ? 15 : section === 'review' ? 9 : 5;
+  const jlpt =
+    typeof query.jlpt === 'string' &&
+    ['N5', 'N4', 'N3', 'N2', 'N1'].includes(query.jlpt.toUpperCase())
+      ? query.jlpt.toUpperCase()
+      : null;
+  const lessonId =
+    typeof query.lessonId === 'string' && /^\d+$/.test(query.lessonId)
+      ? Number(query.lessonId)
+      : null;
+  const limitNum = Math.min(20, Math.max(6, parseInt(String(query.limit ?? '12'), 10) || 12));
+
+  const buildOptions = (correct: string, pool: string[]) => {
+    const distractors = Array.from(new Set(pool.filter((x) => x && x !== correct)))
+      .sort(() => Math.random() - 0.5)
+      .slice(0, 3);
+    return [correct, ...distractors].sort(() => Math.random() - 0.5);
+  };
+
   if (mode === 'conjugation') {
-    const rows = await reviewsRepo.findConjugationMinigameRows();
+    const rows = await reviewsRepo.findConjugationMinigameRows(jlpt, lessonId, limitNum);
     const allConj = rows.map((r) => String(r.conjugated_kanji));
-    const rounds = rows.map((r, idx) => {
-      const distractors = allConj.filter((c) => c !== r.conjugated_kanji).slice(0, 3);
-      const options = [String(r.conjugated_kanji), ...distractors].sort(() => Math.random() - 0.5);
-      return {
-        roundId: idx + 1,
-        vocabularyId: Number(r.id),
-        promptJa: r.kanji || r.hiragana,
-        promptReading: r.hiragana,
-        promptVi: `Chia sang ${r.form_name_vi} (${r.primary_meaning_vi})`,
-        correctAnswer: String(r.conjugated_kanji),
-        options,
-      };
-    });
-    return { mode, rounds };
+    const rounds = rows.map((r, idx) => ({
+      roundId: idx + 1,
+      itemId: Number(r.id),
+      vocabularyId: Number(r.id),
+      skillDomain: 'conjugation',
+      promptJa: String(r.kanji || r.hiragana),
+      promptReading: String(r.hiragana),
+      promptVi: `Chia sang ${r.form_name_vi} (${r.primary_meaning_vi})`,
+      hintVi: `Cấp độ ${r.jlpt_code} · Dạng ${r.form_name_vi}`,
+      correctAnswer: String(r.conjugated_kanji),
+      options: buildOptions(String(r.conjugated_kanji), allConj),
+    }));
+    return { mode, section, timerSeconds, rounds };
   }
 
-  const rows = await reviewsRepo.findVocabMatchMinigameRows();
-  const allMeanings = rows.map((r) => String(r.primary_meaning_vi));
-  const rounds = rows.map((r, idx) => {
-    const distractors = allMeanings.filter((m) => m !== r.primary_meaning_vi).slice(0, 3);
-    const options = [String(r.primary_meaning_vi), ...distractors].sort(() => Math.random() - 0.5);
-    return {
+  if (mode === 'kanji_match') {
+    const rows = await reviewsRepo.findKanjiMinigameRows(jlpt, lessonId, limitNum);
+    const allAnswers = rows.map((r) => `${r.han_viet} — ${r.meaning_vi}`);
+    const rounds = rows.map((r, idx) => {
+      const ans = `${r.han_viet} — ${r.meaning_vi}`;
+      return {
+        roundId: idx + 1,
+        itemId: Number(r.id),
+        vocabularyId: Number(r.id),
+        skillDomain: 'kanji',
+        promptJa: String(r.character_ja),
+        promptReading: `${r.jlpt_code} · ${r.stroke_count} nét`,
+        promptVi: 'Chọn âm Hán Việt & nghĩa đúng',
+        hintVi: r.mnemonic_vi ? String(r.mnemonic_vi) : `Hán Việt: ${r.han_viet}`,
+        correctAnswer: ans,
+        options: buildOptions(ans, allAnswers),
+      };
+    });
+    return { mode, section, timerSeconds, rounds };
+  }
+
+  if (mode === 'grammar_match') {
+    const rows = await reviewsRepo.findGrammarMinigameRows(jlpt, lessonId, limitNum);
+    const allMeanings = rows.map((r) => String(r.meaning_vi));
+    const rounds = rows.map((r, idx) => ({
       roundId: idx + 1,
+      itemId: Number(r.id),
       vocabularyId: Number(r.id),
-      promptJa: r.kanji || r.hiragana,
-      promptReading: r.hiragana,
-      promptVi: `Chọn nghĩa đúng (${r.jlpt_code})`,
-      correctAnswer: String(r.primary_meaning_vi),
-      options,
-    };
-  });
-  return { mode, rounds };
+      skillDomain: 'grammar',
+      promptJa: String(r.title_ja),
+      promptReading: String(r.title_romaji),
+      promptVi: `Chọn ý nghĩa mẫu ngữ pháp (${r.jlpt_code})`,
+      hintVi: r.summary_vi ? String(r.summary_vi) : null,
+      correctAnswer: String(r.meaning_vi),
+      options: buildOptions(String(r.meaning_vi), allMeanings),
+    }));
+    return { mode, section, timerSeconds, rounds };
+  }
+
+  const rows = await reviewsRepo.findVocabMatchMinigameRows(jlpt, lessonId, limitNum);
+  const allMeanings = rows.map((r) => String(r.primary_meaning_vi));
+  const rounds = rows.map((r, idx) => ({
+    roundId: idx + 1,
+    itemId: Number(r.id),
+    vocabularyId: Number(r.id),
+    skillDomain: 'vocabulary',
+    promptJa: String(r.kanji || r.hiragana),
+    promptReading: String(r.hiragana),
+    promptVi: `Chọn nghĩa đúng (${r.jlpt_code})`,
+    hintVi: r.usage_note_vi ? String(r.usage_note_vi) : null,
+    correctAnswer: String(r.primary_meaning_vi),
+    options: buildOptions(String(r.primary_meaning_vi), allMeanings),
+  }));
+  return { mode, section, timerSeconds, rounds };
 }

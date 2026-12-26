@@ -36,7 +36,7 @@ export default function KanjiDetailScreen() {
           mnemonicVi: string;
           onReadings: Array<{ kana: string; romaji: string }>;
           kunReadings: Array<{ kana: string; romaji: string }>;
-          radicals: Array<{ id: number; characterJa: string; nameVi: string; meaningVi: string; isPrimary: boolean }>;
+          radicals: Array<{ id: number; characterJa: string; nameVi: string; meaningVi: string; isPrimary: boolean; position?: string | null }>;
           strokes: Array<{ strokeNumber: number; svgPath: string }>;
           compounds: Array<{ id: number; kanji: string; hiragana: string; primary_meaning_vi: string; jlpt_code: string }>;
           provenance: Array<{ name: string; license_name: string }>;
@@ -121,6 +121,7 @@ export default function KanjiDetailScreen() {
                   <View style={{ flex: 1 }}>
                     <Text style={{ fontSize: 15, fontWeight: '800', color: theme.text }}>
                       {r.nameVi} {r.isPrimary ? '(Bộ chính)' : ''}
+                      {r.position ? ` · ${r.position}` : ''}
                     </Text>
                     <Text style={{ fontSize: 13, color: theme.textSecondary }}>{r.meaningVi}</Text>
                   </View>

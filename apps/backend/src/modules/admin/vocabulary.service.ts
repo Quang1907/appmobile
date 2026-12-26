@@ -2,6 +2,7 @@ import { AppError } from '../../shared/errors/AppError.js';
 import { formatSqlDateTime } from '../../shared/utils/formatters.js';
 import { normalizeJlptCode, parsePagination } from '../../shared/utils/parse.js';
 import { markCombinationsStale } from '../ai/grammarVocabQc.service.js';
+import { invalidateGrammarCaches } from '../grammar/grammar.service.js';
 import * as vocabRepo from './vocabulary.repository.js';
 import type { ListAdminVocabQuery, VocabUpsertInput } from './vocabulary.types.js';
 
@@ -201,6 +202,7 @@ export async function updateVocabulary(id: number, data: VocabUpsertInput) {
       vocabularyId: id,
       reason: 'Quản trị viên đã cập nhật từ vựng.',
     }).catch(() => {});
+    invalidateGrammarCaches();
     const item = await loadVocabularyDetail(id);
     return { updated: true, item };
   } catch (err: unknown) {

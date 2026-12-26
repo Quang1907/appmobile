@@ -10,6 +10,7 @@ import {
   SakuraScreen,
   SakuraStateView,
 } from '../../../components/SakuraPrimitives';
+import { SakuraSelect } from '../../../components/SakuraSelect';
 import { VisibilityToggleBar } from '../../../components/VisibilityToggleBar';
 import { apiRequest } from '../../../lib/api';
 import { useSakuraTheme } from '../../../theme/sakuraTheme';
@@ -111,59 +112,52 @@ export default function ReadingPracticeScreen() {
       {/* Global Settings-synced Visibility Bar (Hiragana / Nghĩa Việt / Kanji...) */}
       <VisibilityToggleBar />
 
-      {/* JLPT Level filter */}
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 6 }}>
-        {['ALL', 'N5', 'N4', 'N3', 'N2', 'N1'].map((lvl) => (
-          <SakuraChip
-            key={lvl}
-            label={lvl === 'ALL' ? 'Tất cả JLPT' : lvl}
-            active={jlpt === lvl}
-            onPress={() => {
-              setJlpt(lvl);
-              setLessonId(null);
-            }}
-          />
-        ))}
-      </ScrollView>
-
-      {/* Genre filter (Hội thoại / Đề JLPT / Đọc hiểu) */}
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 6 }}>
-        {[
-          { k: 'ALL' as const, l: '📚 Mọi thể loại' },
-          { k: 'dialogue' as const, l: '💬 Hội thoại đời sống' },
-          { k: 'exam' as const, l: '📝 Đề thi JLPT (Email/Thông báo)' },
-          { k: 'essay' as const, l: '📖 Đoạn văn & Luận điểm' },
-        ].map((g) => (
-          <SakuraChip
-            key={g.k}
-            label={g.l}
-            color={theme.primary}
-            active={genre === g.k}
-            onPress={() => setGenre(g.k)}
-          />
-        ))}
-      </ScrollView>
-
-      {/* Per-Lesson filter */}
-      {lessonsWithReadings.length > 0 && (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 10 }}>
-          <SakuraChip
-            label="Mọi bài học"
-            color={theme.secondary}
-            active={lessonId === null}
-            onPress={() => setLessonId(null)}
-          />
-          {lessonsWithReadings.map((ls) => (
-            <SakuraChip
-              key={ls.id}
-              label={`${ls.jlptCode}·B${ls.lessonNumber} (${ls.readingCount})`}
-              color={theme.secondary}
-              active={lessonId === ls.id}
-              onPress={() => setLessonId(ls.id)}
-            />
-          ))}
-        </ScrollView>
-      )}
+      {/* Compact Select Dropdowns for JLPT, Genre, and Lesson */}
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginBottom: 12 }}>
+        <SakuraSelect
+          label="Cấp độ JLPT"
+          value={jlpt}
+          searchable={false}
+          options={[
+            { value: 'ALL', label: 'Tất cả JLPT' },
+            { value: 'N5', label: 'JLPT N5' },
+            { value: 'N4', label: 'JLPT N4' },
+            { value: 'N3', label: 'JLPT N3' },
+            { value: 'N2', label: 'JLPT N2' },
+            { value: 'N1', label: 'JLPT N1' },
+          ]}
+          onChange={(val) => {
+            setJlpt(val);
+            setLessonId(null);
+          }}
+        />
+        <SakuraSelect
+          label="Thể loại bài đọc"
+          value={genre}
+          searchable={false}
+          options={[
+            { value: 'ALL', label: '📚 Mọi thể loại' },
+            { value: 'dialogue', label: '💬 Hội thoại đời sống' },
+            { value: 'exam', label: '📝 Đề thi JLPT (Email/Thông báo)' },
+            { value: 'essay', label: '📖 Đoạn văn & Luận điểm' },
+          ]}
+          onChange={(val) => setGenre(val as typeof genre)}
+        />
+        <SakuraSelect
+          label={`Bài học (${lessonsWithReadings.length} bài)`}
+          value={lessonId === null ? 'ALL' : String(lessonId)}
+          searchPlaceholder="Tìm số bài hoặc tên bài..."
+          options={[
+            { value: 'ALL', label: 'Mọi bài học' },
+            ...lessonsWithReadings.map((ls) => ({
+              value: String(ls.id),
+              label: `${ls.jlptCode} · Bài ${ls.lessonNumber}`,
+              badge: `${ls.readingCount} bài`,
+            })),
+          ]}
+          onChange={(val) => setLessonId(val === 'ALL' ? null : Number(val))}
+        />
+      </View>
 
       <SakuraStateView
         loading={isLoading}

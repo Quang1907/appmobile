@@ -9,6 +9,7 @@ export const kanjiController = {
       const result = await kanjiService.listKanji(
         {
           jlpt: typeof q.jlpt === 'string' ? q.jlpt : undefined,
+          lessonId: typeof q.lessonId === 'string' ? q.lessonId : undefined,
           radicalId: typeof q.radicalId === 'string' ? q.radicalId : undefined,
           strokes: typeof q.strokes === 'string' ? q.strokes : undefined,
           search: typeof q.search === 'string' ? q.search : undefined,
