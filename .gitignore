@@ -14,3 +14,4 @@ apps/mobile/web-build/
 apps/mobile/ios/
 apps/mobile/android/
 packages/data-engine/cache/
+sakura_backup.sql
