@@ -82,3 +82,4 @@ npm run test
 - [Hướng dẫn Build & Phát hành Apple App Store, Google Play Store & Web](docs/DEPLOYMENT_STORES.md)
 
 <!-- cd /Users/levanquang/mobileApp/apps/backend && npx tsx src/scripts/regenerateCombosWithGemini.ts -->
+<!-- ~/update-appmobile.sh -->

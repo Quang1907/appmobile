@@ -2,6 +2,7 @@ import { normalizeJapaneseInput, type JlptCode } from '@sakura/shared';
 import { useQuery } from '@tanstack/react-query';
 import React, { useEffect, useState } from 'react';
 import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { FuriganaText } from '../../../components/FuriganaText';
 import { JlptBadge } from '../../../components/PosBadge';
 import {
   SakuraButton,
@@ -227,9 +228,17 @@ export default function ListeningPracticeScreen() {
             </View>
 
             <View style={[styles.maskedBox, { backgroundColor: theme.bgSoft }]}>
-              <Text style={{ fontSize: 19, fontWeight: '900', color: theme.text, textAlign: 'center', lineHeight: 29 }}>
-                {current.maskedTextJa}
-              </Text>
+              <FuriganaText
+                textJa={current.maskedTextJa}
+                readingKana=""
+                showFurigana={false}
+                fontSize={20}
+                rubySize={11}
+                textColor={theme.text}
+                rubyColor={theme.primary}
+                highlightParticles
+                highlightPattern={current.grammarTitleJa}
+              />
               <Text style={{ fontSize: 13.5, color: theme.textSecondary, textAlign: 'center', marginTop: 8 }}>
                 Nghĩa gợi ý: {current.meaningVi}
               </Text>
@@ -272,9 +281,18 @@ export default function ListeningPracticeScreen() {
                   },
                 ]}
               >
-                <Text style={{ fontSize: 14, fontWeight: '800', color: theme.text }}>{checked.message}</Text>
-                <Text style={{ fontSize: 16, fontWeight: '900', color: theme.primary, marginTop: 6 }}>{current.textJa}</Text>
-                <Text style={{ fontSize: 13, color: theme.textSecondary, marginTop: 2 }}>{current.readingKana}</Text>
+                <Text style={{ fontSize: 14, fontWeight: '800', color: theme.text, marginBottom: 6 }}>{checked.message}</Text>
+                <FuriganaText
+                  textJa={current.textJa}
+                  readingKana={current.readingKana}
+                  showFurigana={Boolean(current.readingKana)}
+                  fontSize={19}
+                  rubySize={11}
+                  textColor={theme.primary}
+                  rubyColor={theme.secondary}
+                  highlightParticles
+                  highlightPattern={current.grammarTitleJa}
+                />
               </View>
             )}
           </SakuraCard>

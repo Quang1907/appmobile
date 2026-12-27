@@ -5,6 +5,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { apiRequest } from '../../../lib/api';
 import { useAppStore } from '../../../store/useAppStore';
 import { useSakuraTheme } from '../../../theme/sakuraTheme';
+import { FuriganaText } from '../../../components/FuriganaText';
 import { JlptBadge } from '../../../components/PosBadge';
 import { SakuraCard, SpeakButton } from '../../../components/SakuraPrimitives';
 
@@ -100,15 +101,16 @@ export function ReadingPassageCard({
 
       {/* Passage Text Box */}
       <View style={[styles.textBox, { backgroundColor: theme.bgSoft, borderColor: theme.border }]}>
-        <Text style={{ fontSize: 16, lineHeight: 27, color: theme.text, fontWeight: '600' }}>{passage.textJa}</Text>
-        {showHiragana && (
-          <View style={[styles.subBlock, { borderTopColor: theme.border }]}>
-            <Text style={{ fontSize: 11, fontWeight: '800', color: theme.secondary, marginBottom: 2 }}>
-              あ Hiragana:
-            </Text>
-            <Text style={{ fontSize: 13.5, lineHeight: 22, color: theme.secondary }}>{passage.readingKana}</Text>
-          </View>
-        )}
+        <FuriganaText
+          textJa={passage.textJa}
+          readingKana={passage.readingKana}
+          showFurigana={showHiragana}
+          fontSize={19}
+          rubySize={11}
+          textColor={theme.text}
+          rubyColor={theme.secondary}
+          highlightParticles
+        />
         {showMeaningVi && (
           <View style={[styles.subBlock, { borderTopColor: theme.border }]}>
             <Text style={{ fontSize: 11, fontWeight: '800', color: theme.textMuted, marginBottom: 2 }}>
@@ -156,14 +158,16 @@ export function ReadingPassageCard({
           <View key={q.id ?? qIdx} style={[styles.questionBlock, { borderTopColor: theme.border }]}>
             <View style={styles.topRow}>
               <View style={{ flex: 1 }}>
-                <Text style={{ fontSize: 15, fontWeight: '900', color: theme.text, lineHeight: 22 }}>
-                  問題 {qIdx + 1}：{q.questionJa}
-                </Text>
-                {showHiragana && q.questionKana && (
-                  <Text style={{ fontSize: 12.5, color: theme.secondary, marginTop: 2, lineHeight: 19 }}>
-                    {q.questionKana}
-                  </Text>
-                )}
+                <FuriganaText
+                  textJa={`問題 ${qIdx + 1}：${q.questionJa}`}
+                  readingKana={q.questionKana ? `もんだい${qIdx + 1}：${q.questionKana}` : ''}
+                  showFurigana={showHiragana && Boolean(q.questionKana)}
+                  fontSize={16}
+                  rubySize={10}
+                  textColor={theme.text}
+                  rubyColor={theme.secondary}
+                  highlightParticles
+                />
                 {showMeaningVi && q.questionVi && (
                   <Text style={{ fontSize: 12.5, color: theme.textSecondary, marginTop: 2, lineHeight: 18 }}>
                     🇻🇳 {q.questionVi}
@@ -224,12 +228,16 @@ export function ReadingPassageCard({
                         </Text>
                       </View>
                       <View style={{ flex: 1 }}>
-                        <Text style={{ fontSize: 14, fontWeight: '800', color: theme.text, lineHeight: 20 }}>
-                          {optJa}
-                        </Text>
-                        {showHiragana && optKana && (
-                          <Text style={{ fontSize: 12, color: theme.secondary, marginTop: 1 }}>{optKana}</Text>
-                        )}
+                        <FuriganaText
+                          textJa={optJa}
+                          readingKana={optKana ?? ''}
+                          showFurigana={showHiragana && Boolean(optKana)}
+                          fontSize={15}
+                          rubySize={10}
+                          textColor={theme.text}
+                          rubyColor={theme.secondary}
+                          highlightParticles
+                        />
                         {showMeaningVi && optVi && optVi !== optJa && (
                           <Text style={{ fontSize: 12, color: theme.textSecondary, marginTop: 1 }}>
                             🇻🇳 {optVi}

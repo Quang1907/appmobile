@@ -3,6 +3,7 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import React from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { EntityCommentsSection } from "../../community/components/EntityCommentsSection";
+import { FuriganaText } from "../../../components/FuriganaText";
 import { JlptBadge, PosBadge } from "../../../components/PosBadge";
 import {
   SakuraCard,
@@ -250,33 +251,21 @@ export default function VocabularyDetailScreen() {
                       }}
                     >
                       <View style={{ flex: 1 }}>
-                        <Text
-                          style={{
-                            fontSize: 16,
-                            fontWeight: "800",
-                            color: theme.text,
-                            lineHeight: 23,
-                          }}
-                        >
-                          {ex.text_ja}
-                        </Text>
-                        {ex.reading_kana ? (
-                          <Text
-                            style={{
-                              fontSize: 12.5,
-                              fontWeight: "600",
-                              color: theme.primary,
-                              marginTop: 2,
-                            }}
-                          >
-                            {ex.reading_kana}
-                          </Text>
-                        ) : null}
+                        <FuriganaText
+                          textJa={ex.text_ja}
+                          readingKana={ex.reading_kana ?? ""}
+                          showFurigana={Boolean(ex.reading_kana)}
+                          fontSize={18}
+                          rubySize={11}
+                          textColor={theme.text}
+                          rubyColor={theme.primary}
+                          highlightParticles
+                        />
                         <Text
                           style={{
                             fontSize: 13.5,
                             color: theme.textSecondary,
-                            marginTop: 4,
+                            marginTop: 6,
                             lineHeight: 19,
                           }}
                         >

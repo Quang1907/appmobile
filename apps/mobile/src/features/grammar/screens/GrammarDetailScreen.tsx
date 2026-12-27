@@ -15,6 +15,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { EntityCommentsSection } from '../../community/components/EntityCommentsSection';
+import { FuriganaText } from '../../../components/FuriganaText';
 import { JlptBadge, PosBadge } from '../../../components/PosBadge';
 import {
   SakuraButton,
@@ -963,8 +964,17 @@ export default function GrammarDetailScreen() {
               <SakuraCard key={ex.id} style={{ marginBottom: 12 }}>
                 <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
                   <View style={{ flex: 1 }}>
-                    <Text style={{ fontSize: 18, fontWeight: '900', color: theme.text }}>{ex.textJa}</Text>
-                    <Text style={{ fontSize: 13, color: theme.primary, marginTop: 2 }}>{ex.readingKana}</Text>
+                    <FuriganaText
+                      textJa={ex.textJa}
+                      readingKana={ex.readingKana}
+                      showFurigana={Boolean(ex.readingKana)}
+                      fontSize={19}
+                      rubySize={11}
+                      textColor={theme.text}
+                      rubyColor={theme.primary}
+                      highlightParticles
+                      highlightPattern={g.titleJa}
+                    />
                     <Text style={{ fontSize: 14.5, fontWeight: '700', color: theme.text, marginTop: 6 }}>{ex.meaningVi}</Text>
                   </View>
                   <SpeakButton text={ex.textJa} size="sm" />
