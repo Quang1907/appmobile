@@ -69,8 +69,10 @@ npm run test
 
 ## Tài Khoản Demo Kiểm Thử
 
+<!--
 - **Học viên (FREE)**: `learner@sakurajapanese.app` / `Sakura123!`
 - **Quản trị viên (PRO / Admin)**: `admin@sakurajapanese.app` / `AdminSakura123!`
+-->
 
 ## Tài Liệu Chuyên Sâu
 
@@ -78,3 +80,5 @@ npm run test
 - [Thiết kế 41 bảng MySQL](docs/DATABASE_SCHEMA.md)
 - [Bản quyền & Nguồn dữ liệu](docs/DATA_LICENSES.md)
 - [Hướng dẫn Build & Phát hành Apple App Store, Google Play Store & Web](docs/DEPLOYMENT_STORES.md)
+
+<!-- cd /Users/levanquang/mobileApp/apps/backend && npx tsx src/scripts/regenerateCombosWithGemini.ts -->

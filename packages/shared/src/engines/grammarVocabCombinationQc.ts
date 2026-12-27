@@ -798,6 +798,21 @@ export function validateGrammarVocabCombination(params: {
     correctionSuggestion = dupSuru.fixedJa;
   }
 
+  // A2. Check required conjugated segment is actually present in the generated sentence
+  const expectedSeg = (draft.conjugated_segment_ja || '').trim();
+  if (expectedSeg.length >= 2) {
+    const segKana = resolveSegmentKana(expectedSeg);
+    const hasExpected =
+      draft.japanese_example.includes(expectedSeg) ||
+      (segKana.length >= 2 && draft.japanese_example.includes(segKana));
+    if (!hasExpected) {
+      errors.push({
+        type: 'CONJUGATION',
+        description: `Câu ví dụ chưa sử dụng đúng cụm chia thể 「${expectedSeg}」 của từ 「${vocabulary.kanji || vocabulary.hiragana}」 với mẫu 「${grammar.titleJa}」.`,
+      });
+    }
+  }
+
   // B. Vocabulary POS & semantic pair compatibility
   const pairCompatible = isSemanticallyCompatiblePair(grammar, rule, vocabulary);
   if (!pairCompatible) {
