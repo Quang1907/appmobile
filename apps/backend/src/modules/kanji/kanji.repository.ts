@@ -38,6 +38,22 @@ export const kanjiRepository = {
     );
   },
 
+  findByCharacters(chars: string[]) {
+    if (chars.length === 0) return Promise.resolve([]);
+    const unique = Array.from(new Set(chars)).slice(0, 80);
+    return queryRows(
+      `SELECT k.id, k.character_ja, k.han_viet, k.meaning_vi, k.meaning_en,
+              k.stroke_count, k.mnemonic_vi,
+              jl.code AS jlpt_code,
+              r.character_ja AS primary_radical_char, r.name_vi AS primary_radical_name_vi
+       FROM kanji k
+       JOIN jlpt_levels jl ON jl.id = k.jlpt_level_id
+       LEFT JOIN radicals r ON r.id = k.primary_radical_id
+       WHERE k.character_ja IN (${unique.map(() => '?').join(',')})`,
+      unique
+    );
+  },
+
   findById(id: number) {
     return queryOne(
       `SELECT k.*, jl.code AS jlpt_code

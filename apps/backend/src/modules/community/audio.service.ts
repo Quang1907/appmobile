@@ -66,12 +66,19 @@ export const audioService = {
   },
 
   async checkPronunciation(body: PronunciationCheckInput, userId: number | null) {
-    const normTargetJa = normalizeJapaneseInput(katakanaToHiragana(body.targetJa));
-    const normTargetKana = normalizeJapaneseInput(katakanaToHiragana(body.targetKana));
-    const normSpoken = normalizeJapaneseInput(katakanaToHiragana(body.spokenText));
+    // Bỏ toàn bộ dấu câu (, . 、 。 ! ? ・ 「 」 ...) và khoảng trắng ngắt quãng khi chấm điểm phát âm
+    const stripPunctuation = (s: string) =>
+      normalizeJapaneseInput(katakanaToHiragana(s)).replace(
+        /[,.\s\u3000、。！？!?・「」『』（）()~～〜\-—…：:;；]/g,
+        ''
+      );
 
-    const romTarget = kanaToRomaji(normTargetKana).replace(/\s+/g, '');
-    const romSpoken = kanaToRomaji(normSpoken).replace(/\s+/g, '');
+    const normTargetJa = stripPunctuation(body.targetJa);
+    const normTargetKana = stripPunctuation(body.targetKana);
+    const normSpoken = stripPunctuation(body.spokenText);
+
+    const romTarget = kanaToRomaji(normTargetKana).replace(/[^a-z0-9]/gi, '').toLowerCase();
+    const romSpoken = kanaToRomaji(normSpoken).replace(/[^a-z0-9]/gi, '').toLowerCase();
 
     const dJa = levenshtein(normTargetJa, normSpoken);
     const dKana = levenshtein(normTargetKana, normSpoken);

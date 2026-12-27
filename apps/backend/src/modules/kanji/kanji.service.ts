@@ -5,6 +5,60 @@ import { kanjiRepository } from './kanji.repository.js';
 import type { CheckKanjiWritingInput, KanjiListQuery } from './kanji.types.js';
 
 export const kanjiService = {
+  async lookupCharacters(charsRaw: string) {
+    const chars = Array.from(charsRaw.trim()).filter((ch) => /[\u4e00-\u9faf\u3400-\u4dbf]/.test(ch));
+    const unique = Array.from(new Set(chars)).slice(0, 80);
+    if (unique.length === 0) return { items: {} };
+
+    const rows = await kanjiRepository.findByCharacters(unique);
+    const ids = rows.map((r) => Number(r.id));
+    const rRows = await kanjiRepository.findReadingsByKanjiIds(ids);
+    const readingMap = new Map<number, { on: string[]; kun: string[] }>();
+    for (const rr of rRows) {
+      const kid = Number(rr.kanji_id);
+      const cur = readingMap.get(kid) ?? { on: [], kun: [] };
+      if (rr.reading_type === 'on') cur.on.push(String(rr.reading_kana));
+      if (rr.reading_type === 'kun') cur.kun.push(String(rr.reading_kana));
+      readingMap.set(kid, cur);
+    }
+
+    const items: Record<string, {
+      id: number;
+      characterJa: string;
+      hanViet: string | null;
+      meaningVi: string | null;
+      meaningEn: string | null;
+      strokeCount: number;
+      jlptCode: string;
+      primaryRadical: { characterJa: string; nameVi: string } | null;
+      onReadings: string[];
+      kunReadings: string[];
+      mnemonicVi: string | null;
+    }> = {};
+
+    for (const r of rows) {
+      const ch = String(r.character_ja);
+      const kid = Number(r.id);
+      items[ch] = {
+        id: kid,
+        characterJa: ch,
+        hanViet: r.han_viet ? String(r.han_viet) : null,
+        meaningVi: r.meaning_vi ? String(r.meaning_vi) : null,
+        meaningEn: r.meaning_en ? String(r.meaning_en) : null,
+        strokeCount: Number(r.stroke_count ?? 0),
+        jlptCode: String(r.jlpt_code ?? 'N5'),
+        primaryRadical: r.primary_radical_char
+          ? { characterJa: String(r.primary_radical_char), nameVi: String(r.primary_radical_name_vi ?? '') }
+          : null,
+        onReadings: readingMap.get(kid)?.on ?? [],
+        kunReadings: readingMap.get(kid)?.kun ?? [],
+        mnemonicVi: r.mnemonic_vi ? String(r.mnemonic_vi) : null,
+      };
+    }
+
+    return { items };
+  },
+
   async listKanji(query: KanjiListQuery, userId: number) {
     const conditions: string[] = ['k.is_official = 1'];
     const params: unknown[] = [];

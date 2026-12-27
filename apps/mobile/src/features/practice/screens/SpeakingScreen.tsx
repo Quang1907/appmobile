@@ -531,6 +531,8 @@ export default function SpeakingPracticeScreen() {
                 rubySize={12}
                 textColor={theme.text}
                 rubyColor={theme.primary}
+                highlightParticles
+                highlightPattern={current.grammarTitleJa}
               />
             </View>
             {showVi && (

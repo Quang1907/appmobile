@@ -3,6 +3,16 @@ import { kanjiService } from './kanji.service.js';
 import { CheckKanjiWritingSchema } from './kanji.types.js';
 
 export const kanjiController = {
+  async lookup(req: Request, res: Response, next: NextFunction) {
+    try {
+      const chars = typeof req.query.chars === 'string' ? req.query.chars : '';
+      const result = await kanjiService.lookupCharacters(chars);
+      res.json(result);
+    } catch (err) {
+      next(err);
+    }
+  },
+
   async list(req: Request, res: Response, next: NextFunction) {
     try {
       const q = req.query as Record<string, unknown>;

@@ -5,6 +5,7 @@ import { StatusBar } from "expo-status-bar";
 import React, { useEffect } from "react";
 import { Platform, Pressable, Text, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
+import { KanjiHoverOverlay } from "../src/components/KanjiHoverOverlay";
 import { SakuraAlertModal } from "../src/components/SakuraAlertModal";
 import { SakuraPetalsOverlay } from "../src/components/SakuraPetals";
 import {
@@ -269,6 +270,7 @@ function AppShell() {
         />
       </Stack>
       <SakuraAlertModal />
+      <KanjiHoverOverlay />
     </View>
   );
 }
