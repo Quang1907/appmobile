@@ -644,6 +644,29 @@ export default function SettingsScreen() {
         </View>
       </SakuraCard>
 
+      {/* About → Data Sources & Licenses (Public, Free & Pro) */}
+      <SectionHeader title="About · Nguồn dữ liệu & Giấy phép" />
+      <SakuraCard style={{ marginBottom: 14 }}>
+        <Text style={{ fontSize: 13, color: theme.textSecondary, marginBottom: 10 }}>
+          Công khai 14 nguồn dữ liệu tiếng Nhật, thông báo bản quyền, chính sách nội dung AI và điều khoản sử dụng.
+        </Text>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
+          <SakuraButton
+            title="Data Sources & Licenses"
+            icon="document-text-outline"
+            onPress={() => router.push('/about/licenses')}
+            style={{ flex: 1, minWidth: 160, paddingVertical: 9 }}
+          />
+          <SakuraButton
+            title="Privacy & Terms"
+            icon="shield-checkmark-outline"
+            variant="outline"
+            onPress={() => router.push('/legal')}
+            style={{ flex: 1, minWidth: 140, paddingVertical: 9 }}
+          />
+        </View>
+      </SakuraCard>
+
       {/* Open-Source Data Attribution & Licenses */}
       {/* <SectionHeader title="Pháp lý, Quản trị & Bản quyền dữ liệu" />
       <SakuraCard>

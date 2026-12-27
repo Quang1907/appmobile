@@ -8,6 +8,7 @@ import { globalRateLimiter } from './middlewares/security.middleware.js';
 import { grammarRouter } from './modules/grammar/grammar.routes.js';
 import { jlptRouter } from './modules/jlpt/jlpt.routes.js';
 import { kanjiRouter } from './modules/kanji/kanji.routes.js';
+import { licensesRouter } from './modules/licenses/licenses.routes.js';
 import { offlineRouter } from './modules/offline/offline.routes.js';
 import { radicalsRouter } from './modules/radicals/radicals.routes.js';
 import { vocabularyRouter } from './modules/vocabulary/vocabulary.routes.js';
@@ -67,6 +68,7 @@ export function createApp() {
   app.use('/api/notifications', notificationsRouter);
   app.use('/api/reviews', reviewsRouter);
   app.use('/api/offline', offlineRouter);
+  app.use('/api/licenses', licensesRouter);
   app.use('/api/sync', syncRouter);
   app.use('/api/comments', commentsRouter);
   app.use('/api/feedback', feedbackRouter);
