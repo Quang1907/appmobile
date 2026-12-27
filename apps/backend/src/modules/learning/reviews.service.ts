@@ -167,7 +167,34 @@ export async function getFlashcards(query: FlashcardsQuery) {
       ? query.jlpt.toUpperCase()
       : null;
   const type = typeof query.type === 'string' ? query.type : 'vocabulary';
-  const limitNum = Math.min(50, Math.max(5, parseInt(String(query.limit ?? '25'), 10) || 25));
+  const rawLimit = String(query.limit ?? '25').trim().toUpperCase();
+  const limitNum =
+    rawLimit === 'ALL'
+      ? 2000
+      : Math.min(1000, Math.max(1, parseInt(rawLimit, 10) || 25));
+
+  if (type === 'grammar') {
+    const lessonId =
+      typeof query.lessonId === 'string' && /^\d+$/.test(query.lessonId)
+        ? Number(query.lessonId)
+        : null;
+    const rows = await reviewsRepo.findGrammarFlashcards(jlpt, lessonId, limitNum);
+    return {
+      type: 'grammar',
+      cards: rows.map((g) => ({
+        id: Number(g.id),
+        frontJa: String(g.title_ja),
+        reading: String(g.formula_ja || g.title_romaji || ''),
+        romaji: g.title_romaji ? String(g.title_romaji) : undefined,
+        backVi: String(g.meaning_vi),
+        hintVi: g.summary_vi ? String(g.summary_vi) : null,
+        exampleJa: g.example_ja ? String(g.example_ja) : null,
+        exampleKana: g.example_kana ? String(g.example_kana) : null,
+        exampleVi: g.example_vi ? String(g.example_vi) : null,
+        badge: `${g.jlpt_code}${g.lesson_number ? ` · Bài ${g.lesson_number}` : ''} · Ngữ pháp`,
+      })),
+    };
+  }
 
   if (type === 'kanji') {
     const lessonId =

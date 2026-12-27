@@ -2,7 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useQuery } from '@tanstack/react-query';
 import { useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   interpolate,
@@ -20,6 +20,7 @@ import {
   SakuraStateView,
   SpeakButton,
 } from '../../../components/SakuraPrimitives';
+import { FuriganaText } from '../../../components/FuriganaText';
 import { SakuraSelect } from '../../../components/SakuraSelect';
 import { apiRequest, submitOrQueueReview } from '../../../lib/api';
 import { speakJapanese } from '../../../lib/speech';
@@ -43,6 +44,9 @@ interface FlashcardItem {
   backVi: string;
   backEn?: string;
   hintVi?: string | null;
+  exampleJa?: string | null;
+  exampleKana?: string | null;
+  exampleVi?: string | null;
   badge: string;
 }
 
@@ -66,8 +70,8 @@ export default function FlashcardsScreen() {
     title?: string;
   }>();
 
-  const [deckType, setDeckType] = useState<'vocabulary' | 'kanji'>(
-    params.type === 'kanji' ? 'kanji' : 'vocabulary'
+  const [deckType, setDeckType] = useState<'vocabulary' | 'kanji' | 'grammar'>(
+    params.type === 'kanji' ? 'kanji' : params.type === 'grammar' ? 'grammar' : 'vocabulary'
   );
   const [jlpt, setJlpt] = useState(params.jlpt || 'ALL');
   const [lessonId, setLessonId] = useState<string>(params.lessonId || 'ALL');
@@ -78,13 +82,14 @@ export default function FlashcardsScreen() {
   const [transitivity, setTransitivity] = useState(params.transitivity || 'ALL');
   const [scopeTitle, setScopeTitle] = useState(params.title || '');
   const [cardLimit, setCardLimit] = useState('25');
+  const [customLimit, setCustomLimit] = useState('');
   const [autoSpeakOnFlip, setAutoSpeakOnFlip] = useState(true);
   const [showFilters, setShowFilters] = useState(false);
   const [idx, setIdx] = useState(0);
   const [flipped, setFlipped] = useState(false);
 
   useEffect(() => {
-    if (params.type === 'kanji' || params.type === 'vocabulary') setDeckType(params.type);
+    if (params.type === 'kanji' || params.type === 'vocabulary' || params.type === 'grammar') setDeckType(params.type);
     if (params.jlpt) setJlpt(params.jlpt);
     if (params.lessonId) setLessonId(params.lessonId);
     if (params.topic) setTopic(params.topic);
@@ -130,10 +135,15 @@ export default function FlashcardsScreen() {
     queryFn: () => apiRequest<TaxonomyQuick>('/vocabulary/taxonomy'),
   });
 
+  const effectiveLimit =
+    cardLimit === 'CUSTOM'
+      ? String(Math.max(1, parseInt(customLimit, 10) || 25))
+      : cardLimit;
+
   const { data, isLoading, error, refetch } = useQuery({
-    queryKey: ['flashcards', deckType, jlpt, lessonId, topic, wordType, parentCategory, verbGroup, transitivity, cardLimit],
+    queryKey: ['flashcards', deckType, jlpt, lessonId, topic, wordType, parentCategory, verbGroup, transitivity, effectiveLimit],
     queryFn: () => {
-      const qs = new URLSearchParams({ type: deckType, limit: cardLimit });
+      const qs = new URLSearchParams({ type: deckType, limit: effectiveLimit });
       if (jlpt !== 'ALL') qs.set('jlpt', jlpt);
       if (lessonId !== 'ALL') qs.set('lessonId', lessonId);
       if (deckType === 'vocabulary') {
@@ -270,6 +280,15 @@ export default function FlashcardsScreen() {
               }}
             />
             <SakuraChip
+              label="🧩 Ngữ pháp"
+              color={theme.secondary}
+              active={deckType === 'grammar'}
+              onPress={() => {
+                setDeckType('grammar');
+                resetDeckState();
+              }}
+            />
+            <SakuraChip
               label={autoSpeakOnFlip ? '🔊 Tự đọc: BẬT' : '🔇 Tự đọc: TẮT'}
               color={theme.primary}
               active={autoSpeakOnFlip}
@@ -343,17 +362,48 @@ export default function FlashcardsScreen() {
                 value={cardLimit}
                 searchable={false}
                 options={[
+                  { value: 'ALL', label: 'Toàn bộ (Tất cả thẻ)' },
                   { value: '10', label: '10 thẻ' },
                   { value: '20', label: '20 thẻ' },
                   { value: '25', label: '25 thẻ (Mặc định)' },
                   { value: '35', label: '35 thẻ' },
                   { value: '50', label: '50 thẻ' },
+                  { value: '100', label: '100 thẻ' },
+                  { value: 'CUSTOM', label: 'Nhập số lượng tùy thích...' },
                 ]}
                 onChange={(val) => {
                   setCardLimit(val);
                   resetDeckState();
                 }}
               />
+              {cardLimit === 'CUSTOM' && (
+                <View style={{ minWidth: 130, flex: 1 }}>
+                  <Text style={{ fontSize: 11.5, fontWeight: '800', color: theme.textMuted, marginBottom: 4 }}>
+                    Số thẻ tùy thích
+                  </Text>
+                  <TextInput
+                    value={customLimit}
+                    onChangeText={(txt) => {
+                      setCustomLimit(txt.replace(/[^0-9]/g, ''));
+                      resetDeckState();
+                    }}
+                    keyboardType="number-pad"
+                    placeholder="VD: 15, 40, 80..."
+                    placeholderTextColor={theme.textMuted}
+                    style={{
+                      backgroundColor: theme.inputBg,
+                      borderColor: theme.border,
+                      borderWidth: 1,
+                      borderRadius: 12,
+                      paddingHorizontal: 12,
+                      paddingVertical: 10,
+                      fontSize: 13.5,
+                      fontWeight: '700',
+                      color: theme.text,
+                    }}
+                  />
+                </View>
+              )}
             </View>
 
             {deckType === 'vocabulary' && (
@@ -482,6 +532,36 @@ export default function FlashcardsScreen() {
                             <Text style={{ fontSize: 12.5, color: theme.textSecondary, textAlign: 'center', marginTop: 8 }}>
                               💡 {current.hintVi}
                             </Text>
+                          )}
+                          {current.exampleJa && (
+                            <View
+                              style={{
+                                marginTop: 12,
+                                padding: 10,
+                                borderRadius: 12,
+                                backgroundColor: theme.bgSoft,
+                                borderWidth: 1,
+                                borderColor: theme.border,
+                                width: '100%',
+                              }}
+                            >
+                              <FuriganaText
+                                textJa={current.exampleJa}
+                                readingKana={current.exampleKana ?? ''}
+                                showFurigana={Boolean(current.exampleKana)}
+                                fontSize={15}
+                                rubySize={10}
+                                textColor={theme.text}
+                                rubyColor={theme.primary}
+                                highlightParticles
+                                highlightPattern={deckType === 'grammar' ? current.frontJa : null}
+                              />
+                              {current.exampleVi && (
+                                <Text style={{ fontSize: 12, color: theme.textSecondary, marginTop: 4 }}>
+                                  🇻🇳 {current.exampleVi}
+                                </Text>
+                              )}
+                            </View>
                           )}
                         </View>
                       </SakuraCard>

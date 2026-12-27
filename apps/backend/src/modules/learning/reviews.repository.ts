@@ -198,3 +198,35 @@ export async function findGrammarMinigameRows(
     [...params, limitNum]
   );
 }
+
+export async function findGrammarFlashcards(
+  jlpt: string | null,
+  lessonId: number | null,
+  limitNum: number
+) {
+  const conds: string[] = ['g.is_official = 1'];
+  const params: unknown[] = [];
+  if (jlpt) {
+    conds.push('jl.code = ?');
+    params.push(jlpt);
+  }
+  if (lessonId) {
+    conds.push('g.lesson_id = ?');
+    params.push(lessonId);
+  }
+  return queryRows(
+    `SELECT g.id, g.title_ja, g.title_romaji, g.meaning_vi, g.summary_vi,
+            jl.code AS jlpt_code, l.lesson_number,
+            (SELECT gp.formula_ja FROM grammar_patterns gp WHERE gp.grammar_id = g.id ORDER BY gp.id ASC LIMIT 1) AS formula_ja,
+            (SELECT s.text_ja FROM sentences s WHERE s.grammar_id = g.id ORDER BY s.id ASC LIMIT 1) AS example_ja,
+            (SELECT s.reading_kana FROM sentences s WHERE s.grammar_id = g.id ORDER BY s.id ASC LIMIT 1) AS example_kana,
+            (SELECT s.meaning_vi FROM sentences s WHERE s.grammar_id = g.id ORDER BY s.id ASC LIMIT 1) AS example_vi
+     FROM grammar g
+     JOIN jlpt_levels jl ON jl.id = g.jlpt_level_id
+     LEFT JOIN lessons l ON l.id = g.lesson_id
+     WHERE ${conds.join(' AND ')}
+     ORDER BY jl.sort_order ASC, COALESCE(l.lesson_number, 999) ASC, g.id ASC
+     LIMIT ?`,
+    [...params, limitNum]
+  );
+}
