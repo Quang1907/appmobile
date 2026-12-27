@@ -296,7 +296,11 @@ export async function getMinigame(query: MinigameQuery) {
     typeof query.lessonId === 'string' && /^\d+$/.test(query.lessonId)
       ? Number(query.lessonId)
       : null;
-  const limitNum = Math.min(20, Math.max(6, parseInt(String(query.limit ?? '12'), 10) || 12));
+  const rawLimit = String(query.limit ?? '12').trim().toUpperCase();
+  const limitNum =
+    rawLimit === 'ALL'
+      ? 200
+      : Math.min(200, Math.max(5, parseInt(rawLimit, 10) || 12));
 
   const buildOptions = (correct: string, pool: string[]) => {
     const distractors = Array.from(new Set(pool.filter((x) => x && x !== correct)))

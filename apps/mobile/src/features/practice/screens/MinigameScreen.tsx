@@ -50,6 +50,7 @@ export default function MiniGameScreen() {
   const [selectedMode, setSelectedMode] = useState<MinigameModeId | null>(null);
   const [jlpt, setJlpt] = useState<string>('N5');
   const [lessonId, setLessonId] = useState<string>('ALL');
+  const [roundLimit, setRoundLimit] = useState<string>('12');
 
   // Gameplay state
   const [roundIdx, setRoundIdx] = useState(0);
@@ -76,12 +77,13 @@ export default function MiniGameScreen() {
   });
 
   const { data, isLoading, error, refetch } = useQuery({
-    queryKey: ['minigame', selectedMode, activeSectionId, jlpt, lessonId],
+    queryKey: ['minigame', selectedMode, activeSectionId, jlpt, lessonId, roundLimit],
     enabled: Boolean(selectedMode),
     queryFn: () => {
       const qs = new URLSearchParams({
         mode: selectedMode!,
         section: activeSectionId,
+        limit: roundLimit,
       });
       if (jlpt !== 'ALL') qs.set('jlpt', jlpt);
       if (lessonId !== 'ALL') qs.set('lessonId', lessonId);
@@ -228,6 +230,20 @@ export default function MiniGameScreen() {
                 })),
               ]}
               onChange={(val) => setLessonId(val)}
+            />
+            <SakuraSelect
+              label="Số câu hỏi"
+              value={roundLimit}
+              searchable={false}
+              options={[
+                { value: '10', label: '10 câu' },
+                { value: '12', label: '12 câu (Mặc định)' },
+                { value: '20', label: '20 câu' },
+                { value: '30', label: '30 câu' },
+                { value: '50', label: '50 câu' },
+                { value: 'ALL', label: 'Toàn bộ (Tối đa 200 câu)' },
+              ]}
+              onChange={(val) => setRoundLimit(val)}
             />
           </View>
         </SakuraCard>

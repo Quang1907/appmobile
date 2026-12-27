@@ -161,6 +161,8 @@ export default function FlashcardsScreen() {
   const current = cards[idx % Math.max(1, cards.length)];
 
   const resetDeckState = () => {
+    flipProgress.value = 0;
+    translateX.value = 0;
     setIdx(0);
     setFlipped(false);
   };
@@ -192,19 +194,23 @@ export default function FlashcardsScreen() {
         quality: remembered ? 5 : 1,
       }).catch(() => {});
     }
+    // Snap immediately to front face so the next card NEVER flashes its answer
+    flipProgress.value = 0;
+    translateX.value = 0;
     setFlipped(false);
     setIdx((i) => i + 1);
   };
 
   const panGesture = Gesture.Pan()
+    .activeOffsetX([-15, 15])
     .onUpdate((e) => {
-      translateX.value = e.translationX;
+      translateX.value = Math.max(-150, Math.min(150, e.translationX));
     })
     .onEnd((e) => {
-      if (e.translationX > 95) {
+      if (e.translationX > 85) {
         translateX.value = withSpring(0);
         runOnJS(advanceCard)(true);
-      } else if (e.translationX < -95) {
+      } else if (e.translationX < -85) {
         translateX.value = withSpring(0);
         runOnJS(advanceCard)(false);
       } else {
@@ -213,7 +219,7 @@ export default function FlashcardsScreen() {
     });
 
   const cardAnimStyle = useAnimatedStyle(() => {
-    const rotate = interpolate(translateX.value, [-200, 0, 200], [-10, 0, 10]);
+    const rotate = interpolate(translateX.value, [-150, 0, 150], [-8, 0, 8]);
     return {
       transform: [{ translateX: translateX.value }, { rotate: `${rotate}deg` }],
     };
@@ -221,16 +227,20 @@ export default function FlashcardsScreen() {
 
   const frontFlipStyle = useAnimatedStyle(() => {
     const rotateY = interpolate(flipProgress.value, [0, 1], [0, 180]);
+    const opacity = interpolate(flipProgress.value, [0, 0.49, 0.5, 1], [1, 1, 0, 0]);
     return {
       transform: [{ perspective: 1000 }, { rotateY: `${rotateY}deg` }],
+      opacity,
       backfaceVisibility: 'hidden',
     };
   });
 
   const backFlipStyle = useAnimatedStyle(() => {
     const rotateY = interpolate(flipProgress.value, [0, 1], [180, 360]);
+    const opacity = interpolate(flipProgress.value, [0, 0.49, 0.5, 1], [0, 0, 1, 1]);
     return {
       transform: [{ perspective: 1000 }, { rotateY: `${rotateY}deg` }],
+      opacity,
       backfaceVisibility: 'hidden',
     };
   });
@@ -487,38 +497,52 @@ export default function FlashcardsScreen() {
               Thẻ {(idx % cards.length) + 1} / {cards.length} · Vuốt trái (Chưa thuộc) · Vuốt phải (Đã thuộc) · Chạm để lật
             </Text>
 
-            <GestureDetector gesture={panGesture}>
-              <Animated.View style={cardAnimStyle}>
-                <Pressable onPress={handleToggleFlip}>
-                  <View style={styles.flipContainer}>
-                    {/* Mặt trước thẻ */}
-                    <Animated.View style={[styles.flipFace, frontFlipStyle, { zIndex: flipped ? 0 : 1 }]}>
-                      <SakuraCard style={[styles.flashcard, { borderColor: theme.primary, borderWidth: 2 }]}>
-                        <Text style={{ fontSize: 12.5, fontWeight: '800', color: theme.secondary, textAlign: 'center' }}>
-                          {current.badge}
-                        </Text>
-                        <Text style={[styles.frontText, { color: theme.text }]}>{current.frontJa}</Text>
-                        <SpeakButton text={current.frontJa} label="Nghe" />
-                        <Text style={{ fontSize: 13.5, color: theme.textMuted, marginTop: 24 }}>
-                          👆 Chạm để lật thẻ {autoSpeakOnFlip ? '(tự động đọc)' : ''} · Vuốt trái / phải
-                        </Text>
-                      </SakuraCard>
-                    </Animated.View>
-
-                    {/* Mặt sau thẻ */}
-                    <Animated.View style={[styles.flipFace, styles.flipBackFace, backFlipStyle, { zIndex: flipped ? 1 : 0 }]}>
-                      <SakuraCard style={[styles.flashcard, { borderColor: theme.secondary, borderWidth: 2 }]}>
-                        <Text style={{ fontSize: 12, fontWeight: '800', color: theme.secondary, textAlign: 'center' }}>
-                          {current.badge}
-                        </Text>
-                        <Text style={{ fontSize: 28, fontWeight: '900', color: theme.text, marginTop: 6, textAlign: 'center' }}>
-                          {current.frontJa}
-                        </Text>
-                        <SpeakButton text={current.frontJa} label="Nghe lại" />
-                        <View style={styles.backArea}>
-                          <Text style={{ fontSize: 20, fontWeight: '900', color: theme.primary, textAlign: 'center' }}>
-                            {current.reading}
+            <View style={{ overflow: 'hidden', width: '100%', paddingVertical: 4 }}>
+              <GestureDetector gesture={panGesture}>
+                <Animated.View style={cardAnimStyle}>
+                  <Pressable onPress={handleToggleFlip}>
+                    <View style={styles.flipContainer}>
+                      {/* Mặt trước thẻ */}
+                      <Animated.View
+                        pointerEvents={flipped ? 'none' : 'auto'}
+                        style={[styles.flipFace, frontFlipStyle, { zIndex: flipped ? 0 : 1 }]}
+                      >
+                        <SakuraCard style={[styles.flashcard, { borderColor: theme.primary, borderWidth: 2 }]}>
+                          <Text style={{ fontSize: 12.5, fontWeight: '800', color: theme.secondary, textAlign: 'center' }}>
+                            {current.badge}
                           </Text>
+                          <Text
+                            style={[
+                              styles.frontText,
+                              { color: theme.text, fontSize: deckType === 'grammar' ? 32 : 46 },
+                            ]}
+                          >
+                            {current.frontJa}
+                          </Text>
+                          <SpeakButton text={current.frontJa} label="Nghe" />
+                          <Text style={{ fontSize: 13.5, color: theme.textMuted, marginTop: 24, textAlign: 'center' }}>
+                            👆 Chạm để lật thẻ {autoSpeakOnFlip ? '(tự động đọc)' : ''} · Vuốt trái / phải
+                          </Text>
+                        </SakuraCard>
+                      </Animated.View>
+
+                      {/* Mặt sau thẻ */}
+                      <Animated.View
+                        pointerEvents={flipped ? 'auto' : 'none'}
+                        style={[styles.flipFace, styles.flipBackFace, backFlipStyle, { zIndex: flipped ? 1 : 0 }]}
+                      >
+                        <SakuraCard style={[styles.flashcard, { borderColor: theme.secondary, borderWidth: 2 }]}>
+                          <Text style={{ fontSize: 12, fontWeight: '800', color: theme.secondary, textAlign: 'center' }}>
+                            {current.badge}
+                          </Text>
+                          <Text style={{ fontSize: deckType === 'grammar' ? 24 : 28, fontWeight: '900', color: theme.text, marginTop: 6, textAlign: 'center' }}>
+                            {current.frontJa}
+                          </Text>
+                          <SpeakButton text={current.frontJa} label="Nghe lại" />
+                          <View style={styles.backArea}>
+                            <Text style={{ fontSize: deckType === 'grammar' ? 16 : 20, fontWeight: '900', color: theme.primary, textAlign: 'center' }}>
+                              {deckType === 'grammar' && current.reading ? `📐 ${current.reading}` : current.reading}
+                            </Text>
                           {current.romaji && <Text style={{ fontSize: 13, color: theme.textMuted }}>{current.romaji}</Text>}
                           {current.hanViet && (
                             <Text style={{ fontSize: 14, fontWeight: '800', color: theme.secondary, marginTop: 4 }}>
@@ -570,6 +594,7 @@ export default function FlashcardsScreen() {
                 </Pressable>
               </Animated.View>
             </GestureDetector>
+            </View>
 
             <View style={{ flexDirection: 'row', gap: 12, marginTop: 16 }}>
               <SakuraButton title="← Chưa thuộc" icon="close-circle" variant="danger" onPress={() => advanceCard(false)} style={{ flex: 1 }} />
