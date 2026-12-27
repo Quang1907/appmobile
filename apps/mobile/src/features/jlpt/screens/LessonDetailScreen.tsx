@@ -5,6 +5,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { EntityCommentsSection } from '../../community/components/EntityCommentsSection';
 import { JlptBadge, PosBadge } from '../../../components/PosBadge';
+import { LessonSlideshowModal } from '../components/LessonSlideshowModal';
 import { ReadingPassageCard, type BilingualReadingPassage } from '../../practice/components/ReadingPassageCard';
 import {
   SakuraButton,
@@ -127,6 +128,7 @@ export default function LessonDetailScreen() {
   const [sentenceSearch, setSentenceSearch] = useState('');
   const [sentenceGrammarFilter, setSentenceGrammarFilter] = useState<number | 'ALL'>('ALL');
   const [sentencePage, setSentencePage] = useState(1);
+  const [showSlideshow, setShowSlideshow] = useState(false);
 
   useEffect(() => {
     setGrammarSearch('');
@@ -244,6 +246,14 @@ export default function LessonDetailScreen() {
               <Text style={{ fontSize: 13, color: theme.textSecondary, marginTop: 6, lineHeight: 19 }}>
                 {data.lesson.summaryVi}
               </Text>
+
+              {/* Interactive Lesson Slideshow & Mini-Games Launcher */}
+              <SakuraButton
+                title="🎬 Trình chiếu bài học tương tác & Mini-Game"
+                icon="play-circle"
+                onPress={() => setShowSlideshow(true)}
+                style={{ marginTop: 12, paddingVertical: 11 }}
+              />
 
               {/* Quick Practice Shortcuts for THIS lesson */}
               <View style={styles.quickActionRow}>
@@ -929,6 +939,12 @@ export default function LessonDetailScreen() {
                 style={{ flex: 1, paddingVertical: 9 }}
               />
             </View>
+            {/* Interactive Lesson Slideshow Modal */}
+            <LessonSlideshowModal
+              visible={showSlideshow}
+              onClose={() => setShowSlideshow(false)}
+              data={data}
+            />
           </>
         )}
       </SakuraStateView>
