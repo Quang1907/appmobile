@@ -77,6 +77,7 @@ export default function FlashcardsScreen() {
   const [verbGroup, setVerbGroup] = useState(params.verbGroup || 'ALL');
   const [transitivity, setTransitivity] = useState(params.transitivity || 'ALL');
   const [scopeTitle, setScopeTitle] = useState(params.title || '');
+  const [cardLimit, setCardLimit] = useState('25');
   const [autoSpeakOnFlip, setAutoSpeakOnFlip] = useState(true);
   const [showFilters, setShowFilters] = useState(false);
   const [idx, setIdx] = useState(0);
@@ -130,9 +131,9 @@ export default function FlashcardsScreen() {
   });
 
   const { data, isLoading, error, refetch } = useQuery({
-    queryKey: ['flashcards', deckType, jlpt, lessonId, topic, wordType, parentCategory, verbGroup, transitivity],
+    queryKey: ['flashcards', deckType, jlpt, lessonId, topic, wordType, parentCategory, verbGroup, transitivity, cardLimit],
     queryFn: () => {
-      const qs = new URLSearchParams({ type: deckType });
+      const qs = new URLSearchParams({ type: deckType, limit: cardLimit });
       if (jlpt !== 'ALL') qs.set('jlpt', jlpt);
       if (lessonId !== 'ALL') qs.set('lessonId', lessonId);
       if (deckType === 'vocabulary') {
@@ -334,6 +335,22 @@ export default function FlashcardsScreen() {
                 onChange={(val, opt) => {
                   setLessonId(val);
                   setScopeTitle(val === 'ALL' ? '' : `${opt.label}${opt.sublabel ? `: ${opt.sublabel}` : ''}`);
+                  resetDeckState();
+                }}
+              />
+              <SakuraSelect
+                label="Số thẻ hiển thị"
+                value={cardLimit}
+                searchable={false}
+                options={[
+                  { value: '10', label: '10 thẻ' },
+                  { value: '20', label: '20 thẻ' },
+                  { value: '25', label: '25 thẻ (Mặc định)' },
+                  { value: '35', label: '35 thẻ' },
+                  { value: '50', label: '50 thẻ' },
+                ]}
+                onChange={(val) => {
+                  setCardLimit(val);
                   resetDeckState();
                 }}
               />

@@ -2,8 +2,16 @@ import { Ionicons } from "@expo/vector-icons";
 import type { JlptCode } from "@sakura/shared";
 import { useQuery } from "@tanstack/react-query";
 import React, { useEffect, useRef, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import {
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
 import { ChibiMascot } from "../../../components/ChibiMascot";
+import { FuriganaText } from "../../../components/FuriganaText";
 import { JlptBadge } from "../../../components/PosBadge";
 import {
   SakuraButton,
@@ -49,7 +57,14 @@ interface SpeakingItem {
 }
 
 type SpeakingMode = "sentence" | "passage";
-const JLPT_FILTERS: Array<"ALL" | JlptCode> = ["ALL", "N5", "N4", "N3", "N2", "N1"];
+const JLPT_FILTERS: Array<"ALL" | JlptCode> = [
+  "ALL",
+  "N5",
+  "N4",
+  "N3",
+  "N2",
+  "N1",
+];
 
 export default function SpeakingPracticeScreen() {
   const theme = useSakuraTheme();
@@ -60,6 +75,7 @@ export default function SpeakingPracticeScreen() {
   const [lessonId, setLessonId] = useState<number | null>(null);
   const [speed, setSpeed] = useState(0.85);
   const [showKana, setShowKana] = useState(globalShowHiragana);
+  const [showVi, setShowVi] = useState(true);
   const [idx, setIdx] = useState(0);
   const [isListening, setIsListening] = useState(false);
   const [spokenText, setSpokenText] = useState("");
@@ -83,7 +99,7 @@ export default function SpeakingPracticeScreen() {
     queryKey: ["speaking-lessons", jlpt],
     queryFn: () =>
       apiRequest<{ lessons: LessonOption[] }>(
-        `/jlpt/lessons${jlpt !== "ALL" ? `?jlpt=${jlpt}` : ""}`
+        `/jlpt/lessons${jlpt !== "ALL" ? `?jlpt=${jlpt}` : ""}`,
       ),
   });
 
@@ -91,10 +107,16 @@ export default function SpeakingPracticeScreen() {
     queryKey: ["speaking-sentences", jlpt, lessonId],
     enabled: mode === "sentence",
     queryFn: () => {
-      const qs = new URLSearchParams({ limit: "100", preferLong: "1", tokenizedOnly: "1" });
+      const qs = new URLSearchParams({
+        limit: "100",
+        preferLong: "1",
+        tokenizedOnly: "1",
+      });
       if (jlpt !== "ALL") qs.set("jlpt", jlpt);
       if (lessonId) qs.set("lessonId", String(lessonId));
-      return apiRequest<{ total: number; items: SpeakingItem[] }>(`/sentences?${qs.toString()}`);
+      return apiRequest<{ total: number; items: SpeakingItem[] }>(
+        `/sentences?${qs.toString()}`,
+      );
     },
   });
 
@@ -122,13 +144,16 @@ export default function SpeakingPracticeScreen() {
     },
   });
 
-  const isLoading = mode === "sentence" ? sentencesQuery.isLoading : passagesQuery.isLoading;
-  const error = mode === "sentence" ? sentencesQuery.error : passagesQuery.error;
-  const refetch = mode === "sentence" ? sentencesQuery.refetch : passagesQuery.refetch;
+  const isLoading =
+    mode === "sentence" ? sentencesQuery.isLoading : passagesQuery.isLoading;
+  const error =
+    mode === "sentence" ? sentencesQuery.error : passagesQuery.error;
+  const refetch =
+    mode === "sentence" ? sentencesQuery.refetch : passagesQuery.refetch;
 
   const items: SpeakingItem[] =
     mode === "sentence"
-      ? sentencesQuery.data?.items ?? []
+      ? (sentencesQuery.data?.items ?? [])
       : (passagesQuery.data?.passages ?? []).map((p) => ({
           id: p.id,
           titleJa: p.titleJa,
@@ -185,7 +210,9 @@ export default function SpeakingPracticeScreen() {
       sakuraAlert.show({
         tone: res.passed ? "success" : "warning",
         badge: `${res.score}/100 điểm${res.xpEarned > 0 ? ` · +${res.xpEarned} XP` : ""}`,
-        title: res.passed ? "Phát âm rất tự nhiên!" : "Cần luyện phát âm thêm một chút",
+        title: res.passed
+          ? "Phát âm rất tự nhiên!"
+          : "Cần luyện phát âm thêm một chút",
         message: res.feedbackVi,
         primaryLabel: "Tiếp tục luyện",
       });
@@ -223,20 +250,41 @@ export default function SpeakingPracticeScreen() {
 
       {/* Mode Switch + Hiragana toggle */}
       <View style={styles.controlsBar}>
-        <View style={[styles.modeSwitch, { backgroundColor: theme.card, borderColor: theme.border }]}>
+        <View
+          style={[
+            styles.modeSwitch,
+            { backgroundColor: theme.card, borderColor: theme.border },
+          ]}
+        >
           <Pressable
             onPress={() => setMode("sentence")}
-            style={[styles.modeBtn, mode === "sentence" && { backgroundColor: theme.primary }]}
+            style={[
+              styles.modeBtn,
+              mode === "sentence" && { backgroundColor: theme.primary },
+            ]}
           >
-            <Text style={[styles.modeBtnText, { color: mode === "sentence" ? "#FFF" : theme.textSecondary }]}>
+            <Text
+              style={[
+                styles.modeBtnText,
+                { color: mode === "sentence" ? "#FFF" : theme.textSecondary },
+              ]}
+            >
               💬 Câu dài theo ngữ pháp
             </Text>
           </Pressable>
           <Pressable
             onPress={() => setMode("passage")}
-            style={[styles.modeBtn, mode === "passage" && { backgroundColor: theme.secondary }]}
+            style={[
+              styles.modeBtn,
+              mode === "passage" && { backgroundColor: theme.secondary },
+            ]}
           >
-            <Text style={[styles.modeBtnText, { color: mode === "passage" ? "#FFF" : theme.textSecondary }]}>
+            <Text
+              style={[
+                styles.modeBtnText,
+                { color: mode === "passage" ? "#FFF" : theme.textSecondary },
+              ]}
+            >
               📖 Đoạn đọc dài
             </Text>
           </Pressable>
@@ -252,15 +300,59 @@ export default function SpeakingPracticeScreen() {
             },
           ]}
         >
-          <Ionicons name={showKana ? "eye" : "eye-off-outline"} size={14} color={showKana ? theme.primary : theme.textMuted} />
-          <Text style={{ fontSize: 12, fontWeight: "800", color: showKana ? theme.primary : theme.textSecondary }}>
+          <Ionicons
+            name={showKana ? "eye" : "eye-off-outline"}
+            size={14}
+            color={showKana ? theme.primary : theme.textMuted}
+          />
+          <Text
+            style={{
+              fontSize: 12,
+              fontWeight: "800",
+              color: showKana ? theme.primary : theme.textSecondary,
+            }}
+          >
             Hiragana: {showKana ? "Bật" : "Tắt"}
+          </Text>
+        </Pressable>
+
+        <Pressable
+          onPress={() => setShowVi((v) => !v)}
+          style={[
+            styles.furiToggle,
+            {
+              backgroundColor: showVi ? theme.bgSoft : theme.card,
+              borderColor: showVi ? theme.secondary : theme.border,
+            },
+          ]}
+        >
+          <Ionicons
+            name={showVi ? "language" : "eye-off-outline"}
+            size={14}
+            color={showVi ? theme.secondary : theme.textMuted}
+          />
+          <Text
+            style={{
+              fontSize: 12,
+              fontWeight: "800",
+              color: showVi ? theme.secondary : theme.textSecondary,
+            }}
+          >
+            Tiếng Việt: {showVi ? "Hiện" : "Ẩn"}
           </Text>
         </Pressable>
       </View>
 
       {/* JLPT & Lesson Select Dropdowns (compact, no horizontal scroll on Web) */}
-      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10, marginTop: 10, marginBottom: 4 }}>
+      <View
+        style={{
+          flexDirection: "row",
+          flexWrap: "wrap",
+          gap: 10,
+          marginTop: 10,
+          marginBottom: 4,
+        }}
+      >
         <SakuraSelect
           label="Cấp độ JLPT"
           value={jlpt}
@@ -299,29 +391,85 @@ export default function SpeakingPracticeScreen() {
       >
         {current && (
           <SakuraCard style={{ marginTop: 10 }}>
-            <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 6 }}>
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+            <View
+              style={{
+                flexDirection: "row",
+                justifyContent: "space-between",
+                alignItems: "center",
+                flexWrap: "wrap",
+                gap: 6,
+              }}
+            >
+              <View
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 6,
+                  flexWrap: "wrap",
+                }}
+              >
                 <JlptBadge level={current.jlptCode} />
                 {current.lessonNumber != null && (
-                  <View style={[styles.lessonPill, { backgroundColor: theme.bgSoft, borderColor: theme.border }]}>
-                    <Text style={{ fontSize: 11.5, fontWeight: "800", color: theme.textSecondary }}>
+                  <View
+                    style={[
+                      styles.lessonPill,
+                      {
+                        backgroundColor: theme.bgSoft,
+                        borderColor: theme.border,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={{
+                        fontSize: 11.5,
+                        fontWeight: "800",
+                        color: theme.textSecondary,
+                      }}
+                    >
                       📘 Bài {current.lessonNumber}
                     </Text>
                   </View>
                 )}
               </View>
-              <Text style={{ fontSize: 12, fontWeight: "700", color: theme.textMuted }}>
+              <Text
+                style={{
+                  fontSize: 12,
+                  fontWeight: "700",
+                  color: theme.textMuted,
+                }}
+              >
                 Bài {(idx % items.length) + 1}/{items.length}
               </Text>
             </View>
 
             {current.grammarTitleJa && (
-              <View style={[styles.grammarBanner, { backgroundColor: theme.secondarySoft, borderColor: theme.secondary + "55" }]}>
-                <Text style={{ fontSize: 13, fontWeight: "900", color: theme.secondary }}>
+              <View
+                style={[
+                  styles.grammarBanner,
+                  {
+                    backgroundColor: theme.secondarySoft,
+                    borderColor: theme.secondary + "55",
+                  },
+                ]}
+              >
+                <Text
+                  style={{
+                    fontSize: 13,
+                    fontWeight: "900",
+                    color: theme.secondary,
+                  }}
+                >
                   🧩 Ngữ pháp: {current.grammarTitleJa}
                 </Text>
                 {current.grammarMeaningVi && (
-                  <Text style={{ fontSize: 12, fontWeight: "700", color: theme.text, marginTop: 2 }}>
+                  <Text
+                    style={{
+                      fontSize: 12,
+                      fontWeight: "700",
+                      color: theme.text,
+                      marginTop: 2,
+                    }}
+                  >
                     Ý nghĩa: {current.grammarMeaningVi}
                   </Text>
                 )}
@@ -329,59 +477,74 @@ export default function SpeakingPracticeScreen() {
             )}
 
             {current.titleJa && (
-              <Text style={{ fontSize: 14, fontWeight: "900", color: theme.secondary, marginTop: 10 }}>
-                {current.titleJa} {current.titleVi ? `· ${current.titleVi}` : ""}
+              <Text
+                style={{
+                  fontSize: 14,
+                  fontWeight: "900",
+                  color: theme.secondary,
+                  marginTop: 10,
+                }}
+              >
+                {current.titleJa}{" "}
+                {current.titleVi ? `· ${current.titleVi}` : ""}
               </Text>
             )}
 
             {/* Playback speed + Listen buttons */}
-            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: 10, flexWrap: "wrap", gap: 6 }}>
+            <View
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                justifyContent: "space-between",
+                marginTop: 10,
+                flexWrap: "wrap",
+                gap: 6,
+              }}
+            >
               <View style={{ flexDirection: "row", alignItems: "center" }}>
                 {[0.7, 0.85, 1.0].map((sp) => (
-                  <SakuraChip key={sp} label={`${sp}x`} active={speed === sp} onPress={() => setSpeed(sp)} />
+                  <SakuraChip
+                    key={sp}
+                    label={`${sp}x`}
+                    active={speed === sp}
+                    onPress={() => setSpeed(sp)}
+                  />
                 ))}
               </View>
               <SakuraButton
                 title="Nghe mẫu"
                 icon="volume-high"
                 variant="secondary"
-                onPress={() => speakJapanese(current.textJa, { rate: speed, repeat: 1 })}
+                onPress={() =>
+                  speakJapanese(current.textJa, { rate: speed, repeat: 1 })
+                }
                 style={{ paddingVertical: 7, paddingHorizontal: 12 }}
               />
             </View>
 
-            <Text
-              style={{
-                fontSize: mode === "passage" ? 17 : 20,
-                fontWeight: "900",
-                color: theme.text,
-                marginTop: 12,
-                lineHeight: mode === "passage" ? 28 : 30,
-              }}
-            >
-              {current.textJa}
-            </Text>
-            {showKana && (
+            <View style={{ marginTop: 14 }}>
+              <FuriganaText
+                textJa={current.textJa}
+                readingKana={current.readingKana}
+                showFurigana={showKana}
+                fontSize={mode === "passage" ? 23 : 26}
+                rubySize={12}
+                textColor={theme.text}
+                rubyColor={theme.primary}
+              />
+            </View>
+            {showVi && (
               <Text
                 style={{
-                  fontSize: 13.5,
-                  color: theme.primary,
-                  fontWeight: "700",
-                  marginTop: 6,
-                  lineHeight: 21,
+                  fontSize: 14,
+                  color: theme.textSecondary,
+                  marginTop: 10,
+                  lineHeight: 22,
                 }}
               >
-                {current.readingKana}
+                🇻🇳 {current.meaningVi}
               </Text>
             )}
-            {current.romaji && mode === "sentence" && (
-              <Text style={{ fontSize: 12, color: theme.textMuted, marginTop: 3 }}>
-                {current.romaji}
-              </Text>
-            )}
-            <Text style={{ fontSize: 13.5, color: theme.textSecondary, marginTop: 8, lineHeight: 20 }}>
-              🇻🇳 {current.meaningVi}
-            </Text>
 
             <SakuraButton
               title={
@@ -396,12 +559,22 @@ export default function SpeakingPracticeScreen() {
             />
 
             {recogNote && (
-              <Text style={{ fontSize: 12.5, color: theme.warning, marginTop: 8 }}>
+              <Text
+                style={{ fontSize: 12.5, color: theme.warning, marginTop: 8 }}
+              >
                 {recogNote}
               </Text>
             )}
 
-            <Text style={{ fontSize: 12.5, fontWeight: "700", color: theme.textSecondary, marginTop: 12, marginBottom: 6 }}>
+            <Text
+              style={{
+                fontSize: 12.5,
+                fontWeight: "700",
+                color: theme.textSecondary,
+                marginTop: 12,
+                marginBottom: 6,
+              }}
+            >
               Văn bản nhận diện từ giọng nói (hoặc nhập âm bạn đọc):
             </Text>
             <TextInput
@@ -450,8 +623,12 @@ export default function SpeakingPracticeScreen() {
                 style={[
                   styles.scoreCard,
                   {
-                    backgroundColor: scoreRes.passed ? theme.successSoft : theme.warningSoft,
-                    borderColor: scoreRes.passed ? theme.success : theme.warning,
+                    backgroundColor: scoreRes.passed
+                      ? theme.successSoft
+                      : theme.warningSoft,
+                    borderColor: scoreRes.passed
+                      ? theme.success
+                      : theme.warning,
                   },
                 ]}
               >
@@ -464,7 +641,14 @@ export default function SpeakingPracticeScreen() {
                 >
                   {scoreRes.score} / 100 điểm
                 </Text>
-                <Text style={{ fontSize: 13.5, color: theme.text, marginTop: 4, textAlign: "center" }}>
+                <Text
+                  style={{
+                    fontSize: 13.5,
+                    color: theme.text,
+                    marginTop: 4,
+                    textAlign: "center",
+                  }}
+                >
                   {scoreRes.feedbackVi}
                 </Text>
               </View>

@@ -13,6 +13,7 @@ import {
 import { SakuraSelect } from '../../../components/SakuraSelect';
 import { apiRequest } from '../../../lib/api';
 import { speakJapanese, stopSpeaking } from '../../../lib/speech';
+import { sakuraAlert } from '../../../store/useAlertStore';
 import { useAppStore } from '../../../store/useAppStore';
 import { useSakuraTheme } from '../../../theme/sakuraTheme';
 
@@ -89,11 +90,19 @@ export default function ListeningPracticeScreen() {
       u === normalizeJapaneseInput(current.blankAnswerKana) ||
       u === normalizeJapaneseInput(current.textJa);
 
+    const msg = ok
+      ? `✅ Chuẩn xác! Đáp án: ${current.blankAnswer} (${current.blankAnswerKana})`
+      : `❌ Chưa khớp. Cụm từ còn thiếu là "${current.blankAnswer}" (${current.blankAnswerKana}).`;
+
     setChecked({
       passed: ok,
-      message: ok
-        ? `✅ Chuẩn xác! Đáp án: ${current.blankAnswer} (${current.blankAnswerKana})`
-        : `❌ Chưa khớp. Cụm từ còn thiếu là "${current.blankAnswer}" (${current.blankAnswerKana}).`,
+      message: msg,
+    });
+
+    sakuraAlert.show({
+      title: ok ? '🎉 Chính xác!' : '📝 Chưa khớp',
+      message: `${msg}\n\nCâu đầy đủ: ${current.textJa}\n🇻🇳 ${current.meaningVi}`,
+      tone: ok ? 'success' : 'error',
     });
 
     if (accessToken) {
