@@ -10,6 +10,8 @@ import type {
   VocabularyItem,
 } from '../types/index.js';
 import { katakanaToHiragana } from './kanaRomaji.js';
+import { cleanVietnameseGloss as cleanGlossVi } from './grammar/core.js';
+import { pickContextAwareFollow } from './grammar/examples.js';
 
 /**
  * Curated prefix kanji -> kana reading map for adverbs, conjunctions, and determiners
@@ -1246,16 +1248,6 @@ const VERB_OBJECT_CONTEXT: Record<string, { ja: string; kana: string; vi: string
   準備する: { ja: '旅行を', kana: 'りょこうを', vi: 'chuẩn bị chuyến du lịch' },
 };
 
-function cleanGlossVi(raw: string): string {
-  const first = String(raw || '')
-    .split(/[;；,，、/／]|\s\(|（/)[0]!
-    .replace(/[~～〜…]/g, '')
-    .replace(/\.\.\./g, '')
-    .replace(/^(to |sự |việc )/i, '')
-    .trim();
-  return first.length > 0 ? first.toLowerCase() : String(raw || '').replace(/[~～〜…]/g, '').trim().toLowerCase();
-}
-
 function normalizeParallelSuffix(
   suffixJa: string,
   suffixKana: string,
@@ -2419,12 +2411,30 @@ function buildContextualSentence(params: {
         expectedSegmentKanji
       )
     ) {
-      follow = {
-        ja: '、詳しく調べています。',
-        kana: '、くわしくしらべています。',
-        vi: `${grammar?.meaningVi ? cleanGlossVi(grammar.meaningVi) : 'Theo cấu trúc'}: ${actionVi}, tôi đang tìm hiểu kỹ.`,
-      };
+      follow = pickContextAwareFollow({
+        expectedSegmentKanji,
+        actionVi,
+        meaningShort,
+        isAdj: wt === 'adj_i' || wt === 'adj_na',
+        vocabKana: vocabulary.hiragana,
+      });
     }
+  }
+
+  // Guard: 2-clause connectors (代わりに, 反面, 一方で, のに, ものの, にもかかわらず, おかげで, せいで, うちに...)
+  // MUST NEVER end a 1-clause sentence with "。"; always pick a context-aware randomized 2nd clause!
+  const isTwoClauseConnector =
+    /(代わりに|かわりに|反面|はんめん|一方で|いっぽうで|のに|ものの|にもかかわらず|わりに|けれど|けれども|つつも|ながらも|おかげで|せいで|うちに|あいだに)$/.test(
+      expectedSegmentKanji
+    );
+  if (isTwoClauseConnector && (!follow.ja || follow.ja === '。')) {
+    follow = pickContextAwareFollow({
+      expectedSegmentKanji,
+      actionVi,
+      meaningShort,
+      isAdj: wt === 'adj_i' || wt === 'adj_na',
+      vocabKana: vocabulary.hiragana,
+    });
   }
 
   if (wt === 'adj_i' || wt === 'adj_na') {
@@ -2436,7 +2446,8 @@ function buildContextualSentence(params: {
     const hasLeadingModifier =
       Boolean((rule.prefixJa || '').trim()) ||
       /^(あまり|ぜんぜん|一番|とても|もしも|幸いなことに|決して|全く|少しも)/.test(expectedSegmentKanji) ||
-      isNeg;
+      isNeg ||
+      isTwoClauseConnector;
     const adjLeadJa = hasLeadingModifier ? 'これは' : 'これはとても';
     const adjLeadKana = hasLeadingModifier ? 'これは' : 'これはとても';
     const defaultAdjVi = isNegPast
