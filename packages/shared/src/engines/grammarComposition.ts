@@ -2428,16 +2428,30 @@ function buildContextualSentence(params: {
   }
 
   if (wt === 'adj_i' || wt === 'adj_na') {
+    const isNegPast = /(くなかった|じゃなかった|ではなかった|ありませんでした)/.test(expectedSegmentKanji);
+    const isNeg =
+      isNegPast ||
+      /(くない|じゃない|ではない|ないです|ありません)/.test(expectedSegmentKanji);
+    const isPast = !isNeg && /(かった|でした|だった)/.test(expectedSegmentKanji);
     const hasLeadingModifier =
       Boolean((rule.prefixJa || '').trim()) ||
       /^(あまり|ぜんぜん|一番|とても|もしも|幸いなことに|決して|全く|少しも)/.test(expectedSegmentKanji) ||
-      /(くない|くなかった|じゃない|ではない|じゃなかった|ではなかった|ないです|ありません)/.test(expectedSegmentKanji);
+      isNeg;
     const adjLeadJa = hasLeadingModifier ? 'これは' : 'これはとても';
     const adjLeadKana = hasLeadingModifier ? 'これは' : 'これはとても';
+    const defaultAdjVi = isNegPast
+      ? `Cái này đã không ${meaningShort}.`
+      : isNeg
+        ? `Cái này không ${meaningShort}.`
+        : isPast
+          ? `Cái này đã rất ${meaningShort}.`
+          : hasLeadingModifier
+            ? `Cái này ${meaningShort}.`
+            : `Cái này rất ${meaningShort}.`;
     return {
       fullJa: `${adjLeadJa}${expectedSegmentKanji}${follow.ja}`,
       fullKana: `${adjLeadKana}${expectedSegmentKana}${follow.kana}`,
-      fullVi: follow.vi || `Cái này ${meaningShort}.`,
+      fullVi: follow.vi || defaultAdjVi,
     };
   }
 

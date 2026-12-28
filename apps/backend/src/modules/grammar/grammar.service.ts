@@ -204,6 +204,35 @@ export const grammarService = {
     const approvedOnlyPool = pool.filter((v) => approvedMap.has(v.id));
     let compatibleAll = filterCompatibleVocabulary(grammar, approvedOnlyPool);
 
+    // Ensure every allowed wordTypeCode branch in grammar.compatibilityRules (e.g. Nのあとで alongside Vたあとで)
+    // is represented when approvedMap only covered a subset of branches (such as only verb_group1).
+    const countByWordType = new Map<string, number>();
+    for (const item of compatibleAll) {
+      const wt = item.vocabulary.wordTypeCode;
+      countByWordType.set(wt, (countByWordType.get(wt) ?? 0) + 1);
+    }
+    const underrepresentedTypes = new Set(
+      grammar.compatibilityRules
+        .map((r) => r.wordTypeCode)
+        .filter((wt) => (countByWordType.get(wt) ?? 0) < 8)
+    );
+
+    if (underrepresentedTypes.size > 0) {
+      const existingIds = new Set(compatibleAll.map((c) => c.vocabulary.id));
+      const candidatePool = pool.filter(
+        (v) => !existingIds.has(v.id) && underrepresentedTypes.has(v.wordTypeCode)
+      );
+      const extraMatches = filterCompatibleVocabulary(grammar, candidatePool);
+      const addedPerType = new Map<string, number>();
+      for (const m of extraMatches) {
+        const wt = m.vocabulary.wordTypeCode;
+        const added = addedPerType.get(wt) ?? 0;
+        if (added >= 15) continue;
+        compatibleAll.push(m);
+        addedPerType.set(wt, added + 1);
+      }
+    }
+
     if (query.search && query.search.trim().length > 0) {
       const q = query.search.trim().toLowerCase();
       compatibleAll = compatibleAll.filter((c) => {

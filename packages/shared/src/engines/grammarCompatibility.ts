@@ -9,6 +9,7 @@ import type {
 } from '../types/index.js';
 import { checkConjugationAnswer, conjugateWord, getFormMetadata } from './conjugation.js';
 import { isSemanticallyCompatiblePair, resolveGrammarComposition } from './grammarComposition.js';
+import { parseAndEvaluateComposition, stripInlineFuriganaAndPunct } from './grammarCompositionParser.js';
 import { kanaToRomaji, katakanaToHiragana, normalizeJapaneseInput, normalizeRomajiInput } from './kanaRomaji.js';
 import { analyzeJapaneseSentenceWithReasoning } from './reasoning/index.js';
 
@@ -320,8 +321,8 @@ export function validateGrammarVocabExercise(params: {
     alternateVocabularyPool = [],
   } = params;
 
-  const rawPhraseInput = (userConjugatedInput || '').trim();
-  const rawSentenceInput = (userFullSentence || '').trim();
+  const rawPhraseInput = stripInlineFuriganaAndPunct(userConjugatedInput || '');
+  const rawSentenceInput = stripInlineFuriganaAndPunct(userFullSentence || '');
   const primarySubmittedText = rawSentenceInput || rawPhraseInput;
   const inputScript = detectInputScript(rawPhraseInput || rawSentenceInput);
 
@@ -369,7 +370,253 @@ export function validateGrammarVocabExercise(params: {
     checkMatchesList(rawPhraseInput, primaryExpanded.kanji, primaryExpanded.kana) ||
     (rawSentenceInput.length > 0 && checkMatchesList(rawSentenceInput, primaryExpanded.kanji, primaryExpanded.kana));
 
-  if (!matchedSelectedDirect && alternateVocabularyPool.length > 0) {
+  // If user matched via an equivalent variant (e.g. typed "行くのです" when default suffix is "んです",
+  // or "元気ではありません" when default suffix is "じゃありません"), sync activeRule.suffixJa/suffixKana
+  // so the explanation, expected phrase, and example sentence reflect EXACTLY what the user typed!
+  if (matchedSelectedDirect && rawPhraseInput.length > 0 && !rule.prefixJa) {
+    const nIn = normalizeJapaneseInput(katakanaToHiragana(rawPhraseInput)).replace(/[、,。.\s]/g, '');
+    const nBaseK = normalizeJapaneseInput(katakanaToHiragana(primaryConj.conjugatedKanji));
+    const nBaseH = normalizeJapaneseInput(katakanaToHiragana(primaryConj.conjugatedKana));
+    let typedSuffix = '';
+    if (nBaseK && nIn.startsWith(nBaseK)) typedSuffix = nIn.slice(nBaseK.length);
+    else if (nBaseH && nIn.startsWith(nBaseH)) typedSuffix = nIn.slice(nBaseH.length);
+    const nDefSuffix = normalizeJapaneseInput(katakanaToHiragana(rule.suffixJa || ''));
+    if (typedSuffix && typedSuffix !== nDefSuffix) {
+      activeRule = {
+        ...rule,
+        suffixJa: typedSuffix,
+        suffixKana: typedSuffix,
+      };
+    }
+  }
+
+  // Check ALL other compatible rules in grammar.compatibilityRules for the SAME vocabulary
+  // (e.g. multi-branch grammars like "Aい・Aな + です / くないです" or "～ます / ～ません")
+  let matchedOtherRuleForSameVocab = false;
+  if (!matchedSelectedDirect && grammar.compatibilityRules.length > 1) {
+    for (const otherRule of grammar.compatibilityRules) {
+      if (otherRule.id === rule.id) continue;
+      if (!isVocabCompatibleWithRule(vocabulary, otherRule)) continue;
+      try {
+        const otherConj = conjugateWord(
+          {
+            id: vocabulary.id,
+            kanji: vocabulary.kanji,
+            hiragana: vocabulary.hiragana,
+            wordTypeCode: vocabulary.wordTypeCode,
+            verbGroupCode: vocabulary.verbGroupCode,
+            transitivity: vocabulary.transitivity,
+          },
+          otherRule.requiredConjugation
+        );
+        const otherComp = resolveGrammarComposition({
+          grammar,
+          rule: otherRule,
+          vocabulary,
+          conjugation: otherConj,
+        });
+        const otherExpanded = expandNaturalPoliteEquivalents(
+          vocabulary,
+          otherRule,
+          otherComp.acceptedEquivalentKanji,
+          otherComp.acceptedEquivalentKana
+        );
+        if (
+          checkMatchesList(rawPhraseInput, otherExpanded.kanji, otherExpanded.kana) ||
+          (rawSentenceInput.length > 0 && checkMatchesList(rawSentenceInput, otherExpanded.kanji, otherExpanded.kana))
+        ) {
+          activeRule = otherRule;
+          matchedOtherRuleForSameVocab = true;
+          break;
+        }
+      } catch {
+        // ignore incompatible branch
+      }
+    }
+  }
+
+  // Universal slash-branch matcher for ANY multi-variant grammar title across the entire DB
+  // (e.g. "Nが上手です / 下手です", "Nが好きです / 嫌いです", "Nがあります / います", "～んです / ～のです", etc.)
+  if (!matchedSelectedDirect && !matchedOtherRuleForSameVocab && /[\/／]/.test(grammar.titleJa)) {
+    const KANJI_SUFFIX_TO_KANA: Array<[string, string]> = [
+      ['上手', 'じょうず'],
+      ['下手', 'へた'],
+      ['好き', 'すき'],
+      ['嫌い', 'きらい'],
+      ['得意', 'とくい'],
+      ['苦手', 'にがて'],
+      ['欲しい', 'ほしい'],
+      ['必要', 'ひつよう'],
+      ['方', 'ほう'],
+      ['前', 'まえ'],
+      ['後', 'あと'],
+      ['時', 'とき'],
+      ['間', 'あいだ'],
+      ['為', 'ため'],
+      ['様', 'よう'],
+      ['事', 'こと'],
+      ['度', 'たび'],
+    ];
+    const toSuffixKana = (s: string) => {
+      let out = s;
+      for (const [kj, kn] of KANJI_SUFFIX_TO_KANA) out = out.split(kj).join(kn);
+      return out;
+    };
+
+    const vocabPosFamily = vocabulary.wordTypeCode.startsWith('verb')
+      ? 'VERB'
+      : vocabulary.wordTypeCode.startsWith('noun') || vocabulary.wordTypeCode === 'pronoun'
+        ? 'NOUN'
+        : vocabulary.wordTypeCode === 'adj_i'
+          ? 'ADJ_I'
+          : vocabulary.wordTypeCode === 'adj_na'
+            ? 'ADJ_NA'
+            : 'OTHER';
+
+    const rawBranches = grammar.titleJa
+      .split(/[\/／]/)
+      .filter((raw) => {
+        const s = raw.replace(/^[〜～~\s]+/, '').trim();
+        if (/^(?:N[12]?|名詞)(?=[^A-Za-z]|$)/.test(s) && vocabPosFamily !== 'NOUN') return false;
+        if (/^(?:V(?:ます|て|た|ない|る|辞書形|普通形)?|動詞)(?=[^A-Za-z]|$)/.test(s) && vocabPosFamily !== 'VERB') return false;
+        if (/^(?:Aい|いA|イA)/.test(s) && vocabPosFamily !== 'ADJ_I') return false;
+        if (/^(?:Aな|なA|ナA)/.test(s) && vocabPosFamily !== 'ADJ_NA') return false;
+        return true;
+      })
+      .map((b) =>
+        b
+          .replace(/^[〜～~\s]*(?:V(?:ます|て|た|ない|る|辞書形|普通形)?|N[12]?|Aい|Aな|いA|なA|イA|ナA)?[\s・＋+]*/i, '')
+          .replace(/[〜～~\s]+$/g, '')
+          .trim()
+      )
+      .filter(Boolean);
+
+    // Detect leading particle strictly from rule.suffixJa (for this POS) or branch 0
+    const leadParticleMatch =
+      (rule.suffixJa || '').match(/^(は|が|を|に|で|へ|と|も|の|から|まで)/) ||
+      rawBranches[0]?.match(/^(は|が|を|に|で|へ|と|も|の|から|まで)/);
+    const leadParticle = leadParticleMatch ? leadParticleMatch[1] : '';
+
+    const expandedBranches: Array<{ ja: string; kana: string }> = [];
+    for (let bi = 0; bi < rawBranches.length; bi++) {
+      const br = rawBranches[bi]!;
+      const hasOwnParticle = /^(は|が|を|に|で|へ|と|も|の|から|まで)/.test(br);
+      const jaFull = bi > 0 && leadParticle && !hasOwnParticle ? `${leadParticle}${br}` : br;
+      expandedBranches.push({ ja: jaFull, kana: toSuffixKana(jaFull) });
+      // Also allow plain/polite toggle (です <-> だ / bare), preserving required leadParticle!
+      if (jaFull.endsWith('です')) {
+        const stem = jaFull.slice(0, -2);
+        expandedBranches.push({ ja: `${stem}だ`, kana: toSuffixKana(`${stem}だ`) });
+        expandedBranches.push({ ja: stem, kana: toSuffixKana(stem) });
+      }
+    }
+
+    for (const br of expandedBranches) {
+      const candK = `${primaryConj.conjugatedKanji}${br.ja}`;
+      const candH = `${primaryConj.conjugatedKana}${br.kana}`;
+      if (checkMatchesList(rawPhraseInput || rawSentenceInput, [candK], [candH])) {
+        activeRule = {
+          ...rule,
+          suffixJa: br.ja,
+          suffixKana: br.kana,
+        };
+        matchedOtherRuleForSameVocab = true;
+        break;
+      }
+    }
+  }
+
+  // Also support slash-separated dual-branch grammar titles for adj_na / adj_i affirmative & negative
+  if (!matchedSelectedDirect && !matchedOtherRuleForSameVocab && /[\/／]/.test(grammar.titleJa)) {
+    const title = grammar.titleJa;
+    const baseKanji = vocabulary.kanji || vocabulary.hiragana;
+    const baseKana = vocabulary.hiragana;
+    const branchCandidates: Array<{ suffixJa: string; suffixKana: string; form: GrammarCompatibilityRule['requiredConjugation'] }> = [];
+
+    if (vocabulary.wordTypeCode === 'adj_na') {
+      const stemK = baseKanji.endsWith('な') ? baseKanji.slice(0, -1) : baseKanji;
+      const stemH = baseKana.endsWith('な') ? baseKana.slice(0, -1) : baseKana;
+      if (title.includes('です')) {
+        branchCandidates.push({ suffixJa: 'です', suffixKana: 'です', form: 'dictionary' });
+      }
+      if (title.includes('くない') || title.includes('じゃありません') || title.includes('ではありません')) {
+        branchCandidates.push({ suffixJa: 'じゃありません', suffixKana: 'じゃありません', form: 'dictionary' });
+        branchCandidates.push({ suffixJa: 'ではありません', suffixKana: 'ではありません', form: 'dictionary' });
+        branchCandidates.push({ suffixJa: 'じゃないです', suffixKana: 'じゃないです', form: 'dictionary' });
+      }
+      const extraK = branchCandidates.map((b) => `${stemK}${b.suffixJa}`);
+      const extraH = branchCandidates.map((b) => `${stemH}${b.suffixKana}`);
+      if (checkMatchesList(rawPhraseInput || rawSentenceInput, extraK, extraH)) {
+        const matchedBranch = branchCandidates.find((b) =>
+          checkMatchesList(rawPhraseInput || rawSentenceInput, [`${stemK}${b.suffixJa}`], [`${stemH}${b.suffixKana}`])
+        );
+        if (matchedBranch) {
+          activeRule = { ...rule, requiredConjugation: matchedBranch.form, suffixJa: matchedBranch.suffixJa, suffixKana: matchedBranch.suffixKana };
+          matchedOtherRuleForSameVocab = true;
+        }
+      }
+    } else if (vocabulary.wordTypeCode === 'adj_i') {
+      if (title.includes('です') && !title.includes('くない')) {
+        branchCandidates.push({ suffixJa: 'です', suffixKana: 'です', form: 'dictionary' });
+      }
+      if (title.includes('です') && title.includes('くない')) {
+        branchCandidates.push({ suffixJa: 'です', suffixKana: 'です', form: 'dictionary' });
+        branchCandidates.push({ suffixJa: 'です', suffixKana: 'です', form: 'nai' });
+      }
+      for (const b of branchCandidates) {
+        try {
+          const c = conjugateWord(
+            {
+              id: vocabulary.id,
+              kanji: vocabulary.kanji,
+              hiragana: vocabulary.hiragana,
+              wordTypeCode: vocabulary.wordTypeCode,
+              verbGroupCode: vocabulary.verbGroupCode,
+              transitivity: vocabulary.transitivity,
+            },
+            b.form
+          );
+          if (
+            checkMatchesList(
+              rawPhraseInput || rawSentenceInput,
+              [`${c.conjugatedKanji}${b.suffixJa}`],
+              [`${c.conjugatedKana}${b.suffixKana}`]
+            )
+          ) {
+            activeRule = { ...rule, requiredConjugation: b.form, suffixJa: b.suffixJa, suffixKana: b.suffixKana };
+            matchedOtherRuleForSameVocab = true;
+            break;
+          }
+        } catch {
+          // ignore
+        }
+      }
+    }
+  }
+
+  // Structured Vocabulary + Particle + Grammar Core + Variant Parser (JLPT N5–N1)
+  const parsedStruct =
+    rawPhraseInput || rawSentenceInput
+      ? parseAndEvaluateComposition({
+          grammar,
+          rule,
+          vocabulary,
+          userInput: rawPhraseInput || rawSentenceInput,
+        })
+      : null;
+
+  if (!matchedSelectedDirect && !matchedOtherRuleForSameVocab && parsedStruct) {
+    if (parsedStruct.status === 'CORRECT' && parsedStruct.matchedVariant) {
+      activeRule = {
+        ...rule,
+        suffixJa: parsedStruct.matchedVariant.fullSuffixJa,
+        suffixKana: parsedStruct.matchedVariant.fullSuffixKana,
+      };
+      matchedOtherRuleForSameVocab = true;
+    }
+  }
+
+  if (!matchedSelectedDirect && !matchedOtherRuleForSameVocab && alternateVocabularyPool.length > 0) {
     const candidateRules = grammar.compatibilityRules.length > 0 ? grammar.compatibilityRules : [rule];
     for (const altV of alternateVocabularyPool) {
       if (altV.id === vocabulary.id) continue;
@@ -423,7 +670,7 @@ export function validateGrammarVocabExercise(params: {
   }
 
   const conj =
-    activeVocab.id === vocabulary.id && activeRule.id === rule.id
+    activeVocab.id === vocabulary.id && activeRule === rule
       ? primaryConj
       : conjugateWord(
           {
@@ -438,7 +685,7 @@ export function validateGrammarVocabExercise(params: {
         );
 
   const composition =
-    activeVocab.id === vocabulary.id && activeRule.id === rule.id
+    activeVocab.id === vocabulary.id && activeRule === rule
       ? primaryComp
       : resolveGrammarComposition({
           grammar,
@@ -958,11 +1205,28 @@ export function validateGrammarVocabExercise(params: {
     translationEstimateVi: semanticCheck.translationEstimateVi,
   };
 
+  // STRICT STRUCTURAL GATE: If the Structural Parser detected a missing or wrong required particle,
+  // NEVER mark overallPassed = true (and never award completion XP).
+  const structuralParticleFailed =
+    !isCustomWordAccepted &&
+    parsedStruct !== null &&
+    !parsedStruct.particleValidation.passed;
+
+  const finalGrammarCorrect = structuralParticleFailed ? false : isGrammarCorrect;
+  if (structuralParticleFailed && parsedStruct) {
+    feedbackVi.unshift(`❌ ${parsedStruct.diagnosticVi}`);
+  }
+
   return {
     isConjugationCorrect: conjugationCheck.isCorrect,
-    isGrammarCorrect,
+    isGrammarCorrect: finalGrammarCorrect,
     isSentenceNatural,
-    overallPassed: conjugationCheck.isCorrect && isGrammarCorrect && isSentenceNatural && semanticCheck.isPlausible,
+    overallPassed:
+      !structuralParticleFailed &&
+      conjugationCheck.isCorrect &&
+      finalGrammarCorrect &&
+      isSentenceNatural &&
+      semanticCheck.isPlausible,
     conjugationCheck,
     expectedSegmentKanji,
     expectedSegmentKana,
