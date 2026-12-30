@@ -2,7 +2,7 @@ import { Ionicons } from "@expo/vector-icons";
 import type { JlptCode } from "@sakura/shared";
 import { useQuery } from "@tanstack/react-query";
 import React, { useEffect, useMemo, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import Animated, { LinearTransition, ZoomIn } from "react-native-reanimated";
 import { ChibiMascot } from "../../../components/ChibiMascot";
 import { JlptBadge } from "../../../components/PosBadge";
@@ -140,11 +140,15 @@ function pickDistractors(
 export default function SentenceBuilderScreen() {
   const theme = useSakuraTheme();
   const globalShowHiragana = useAppStore((s) => s.settings.showHiragana);
+  const completedSentenceIds = useAppStore((s) => s.completedSentenceIds);
+  const markSentenceCompleted = useAppStore((s) => s.markSentenceCompleted);
 
   const [jlpt, setJlpt] = useState<"ALL" | JlptCode>("ALL");
+  const [studyMode, setStudyMode] = useState<"new" | "review">("new");
   const [difficulty, setDifficulty] = useState<BuilderDifficulty>("basic");
   const [showFurigana, setShowFurigana] = useState<boolean>(globalShowHiragana);
   const [idx, setIdx] = useState(0);
+  const [deckSeed, setDeckSeed] = useState(0);
   const [available, setAvailable] = useState<TileItem[]>([]);
   const [selected, setSelected] = useState<TileItem[]>([]);
   const [activeDecoys, setActiveDecoys] = useState<TileItem[]>([]);
@@ -152,6 +156,7 @@ export default function SentenceBuilderScreen() {
     isCorrect: boolean;
     explanationVi: string;
     xpEarned: number;
+    sentence: SentenceItem;
   } | null>(null);
   const [checking, setChecking] = useState(false);
 
@@ -170,19 +175,43 @@ export default function SentenceBuilderScreen() {
     },
   });
 
-  const items = useMemo(
+  const allValidItems = useMemo(
     () =>
       (data?.items ?? []).filter(
         (s) => Array.isArray(s.tokens) && s.tokens.length >= 3,
       ),
     [data?.items],
   );
-  const totalAvailable = data?.total ?? items.length;
+
+  // Shuffled deck split by studyMode:
+  // - 'new': excludes sentences already answered (completedSentenceIds)
+  // - 'review': only sentences already answered (completedSentenceIds)
+  const items = useMemo(() => {
+    const completedSet = new Set(completedSentenceIds);
+    const filtered =
+      studyMode === "review"
+        ? allValidItems.filter((s) => completedSet.has(s.id))
+        : allValidItems.filter((s) => !completedSet.has(s.id));
+    return shuffleArray(filtered);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [allValidItems, studyMode, jlpt, deckSeed]);
+
+  const newCount = useMemo(() => {
+    const completedSet = new Set(completedSentenceIds);
+    return allValidItems.filter((s) => !completedSet.has(s.id)).length;
+  }, [allValidItems, completedSentenceIds]);
+
+  const reviewCount = useMemo(() => {
+    const completedSet = new Set(completedSentenceIds);
+    return allValidItems.filter((s) => completedSet.has(s.id)).length;
+  }, [allValidItems, completedSentenceIds]);
+
+  const totalAvailable = items.length;
   const current = items[idx % Math.max(1, items.length)];
 
   useEffect(() => {
     setIdx(0);
-  }, [jlpt]);
+  }, [jlpt, studyMode]);
 
   useEffect(() => {
     if (!current) return;
@@ -195,12 +224,11 @@ export default function SentenceBuilderScreen() {
     const decoyCount =
       difficulty === "advanced" ? (current.tokens.length >= 5 ? 3 : 2) : 0;
     const decoys =
-      decoyCount > 0 ? pickDistractors(current, items, decoyCount) : [];
+      decoyCount > 0 ? pickDistractors(current, allValidItems, decoyCount) : [];
     setActiveDecoys(decoys);
     setAvailable(shuffleArray([...realTiles, ...decoys]));
     setSelected([]);
-    setResult(null);
-  }, [current?.id, idx, difficulty, items.length]);
+  }, [current?.id, idx, difficulty, allValidItems.length]);
 
   const pickTile = (tile: TileItem) => {
     setAvailable((prev) => prev.filter((t) => t.key !== tile.key));
@@ -251,12 +279,16 @@ export default function SentenceBuilderScreen() {
       if (pickedDecoys.length > 0 && !ev?.isCorrect) {
         explanation += ` Lưu ý: Bạn đã chọn nhầm mảnh gây nhiễu (${pickedDecoys.map((d) => `「${d.text}」`).join(", ")}).`;
       }
+      const isCorrect = Boolean(ev?.isCorrect);
+      const xpEarned =
+        res.xpEarned ??
+        (isCorrect ? (difficulty === "advanced" ? 20 : 12) : 0);
+      markSentenceCompleted(current.id);
       setResult({
-        isCorrect: Boolean(ev?.isCorrect),
+        isCorrect,
         explanationVi: explanation,
-        xpEarned:
-          res.xpEarned ??
-          (ev?.isCorrect ? (difficulty === "advanced" ? 20 : 12) : 0),
+        xpEarned,
+        sentence: current,
       });
     } finally {
       setChecking(false);
@@ -319,6 +351,51 @@ export default function SentenceBuilderScreen() {
           />
         ))}
       </ScrollView>
+
+      {/* Study Mode Toggle: Học mới vs Ôn tập */}
+      <View style={[styles.controlsBar, { marginBottom: 8 }]}>
+        <View
+          style={[
+            styles.modeSwitch,
+            { backgroundColor: theme.card, borderColor: theme.border, flex: 1 },
+          ]}
+        >
+          <Pressable
+            onPress={() => setStudyMode("new")}
+            style={[
+              styles.modeBtn,
+              { flex: 1, alignItems: "center" },
+              studyMode === "new" && { backgroundColor: theme.primary },
+            ]}
+          >
+            <Text
+              style={[
+                styles.modeBtnText,
+                { color: studyMode === "new" ? "#FFF" : theme.textSecondary },
+              ]}
+            >
+              ✨ Học mới ({newCount})
+            </Text>
+          </Pressable>
+          <Pressable
+            onPress={() => setStudyMode("review")}
+            style={[
+              styles.modeBtn,
+              { flex: 1, alignItems: "center" },
+              studyMode === "review" && { backgroundColor: theme.secondary },
+            ]}
+          >
+            <Text
+              style={[
+                styles.modeBtnText,
+                { color: studyMode === "review" ? "#FFF" : theme.textSecondary },
+              ]}
+            >
+              🔁 Ôn tập ({reviewCount})
+            </Text>
+          </Pressable>
+        </View>
+      </View>
 
       {/* Difficulty & Furigana Quick Bar */}
       <View style={styles.controlsBar}>
@@ -655,200 +732,250 @@ export default function SentenceBuilderScreen() {
               />
             </View>
 
-            {/* Result + Concise Pedagogical Breakdown */}
-            {result && (
+            {/* Result Modal Alert Popup (replaces inline grading box below) */}
+            <Modal
+              visible={Boolean(result)}
+              transparent
+              animationType="fade"
+              onRequestClose={() => {
+                setResult(null);
+              }}
+            >
               <View
-                style={[
-                  styles.resBox,
-                  {
-                    backgroundColor: result.isCorrect
-                      ? theme.successSoft
-                      : theme.dangerSoft,
-                    borderColor: result.isCorrect
-                      ? theme.success
-                      : theme.danger,
-                  },
-                ]}
+                style={{
+                  flex: 1,
+                  backgroundColor: "rgba(15, 23, 42, 0.58)",
+                  justifyContent: "center",
+                  alignItems: "center",
+                  padding: 16,
+                }}
               >
-                <View
-                  style={{
-                    flexDirection: "row",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    gap: 8,
-                  }}
-                >
-                  <Text
+                {result && (
+                  <View
                     style={{
-                      fontSize: 15,
-                      fontWeight: "900",
-                      color: theme.text,
-                      flex: 1,
+                      width: "100%",
+                      maxWidth: 520,
+                      maxHeight: "86%",
+                      borderRadius: 18,
+                      borderWidth: 2,
+                      backgroundColor: result.isCorrect
+                        ? theme.successSoft
+                        : theme.dangerSoft,
+                      borderColor: result.isCorrect
+                        ? theme.success
+                        : theme.danger,
+                      overflow: "hidden",
                     }}
                   >
-                    {result.isCorrect
-                      ? `🎉 Chính xác tuyệt đối! ${result.xpEarned ? `(+${result.xpEarned} XP)` : ""}`
-                      : "❌ Trật tự câu chưa chuẩn"}
-                  </Text>
-                  <SpeakButton text={current.textJa} size="sm" />
-                </View>
-
-                <Text
-                  style={{
-                    fontSize: 13.5,
-                    color: theme.text,
-                    marginTop: 6,
-                    lineHeight: 19,
-                  }}
-                >
-                  {result.explanationVi}
-                </Text>
-
-                {/* Standard Answer Box */}
-                <View
-                  style={[
-                    styles.explainBox,
-                    { backgroundColor: theme.card, borderColor: theme.border },
-                  ]}
-                >
-                  <Text
-                    style={{
-                      fontSize: 11.5,
-                      fontWeight: "900",
-                      color: theme.primary,
-                    }}
-                  >
-                    ✅ CÂU HOÀN CHỈNH CHUẨN:
-                  </Text>
-                  <Text
-                    style={{
-                      fontSize: 16,
-                      fontWeight: "900",
-                      color: theme.text,
-                      marginTop: 3,
-                    }}
-                  >
-                    {current.textJa}
-                  </Text>
-                  <Text
-                    style={{
-                      fontSize: 12.5,
-                      color: theme.primary,
-                      marginTop: 2,
-                    }}
-                  >
-                    {current.readingKana}
-                  </Text>
-
-                  {/* Token-by-token concise explanation */}
-                  <Text
-                    style={{
-                      fontSize: 12,
-                      fontWeight: "900",
-                      color: theme.secondary,
-                      marginTop: 10,
-                      marginBottom: 4,
-                    }}
-                  >
-                    💡 Giải thích ngắn cấu trúc câu:
-                  </Text>
-                  {current.tokens.map((tok, ti) => {
-                    const isTarget = Boolean(tok.is_grammar_target);
-                    return (
+                    <ScrollView contentContainerStyle={{ padding: 16 }}>
                       <View
-                        key={`exp-${ti}`}
+                        style={{
+                          flexDirection: "row",
+                          justifyContent: "space-between",
+                          alignItems: "center",
+                          gap: 8,
+                        }}
+                      >
+                        <Text
+                          style={{
+                            fontSize: 16,
+                            fontWeight: "900",
+                            color: theme.text,
+                            flex: 1,
+                          }}
+                        >
+                          {result.isCorrect
+                            ? `🎉 Chính xác tuyệt đối! ${result.xpEarned ? `(+${result.xpEarned} XP)` : ""}`
+                            : "❌ Trật tự câu chưa chuẩn"}
+                        </Text>
+                        <SpeakButton text={result.sentence.textJa} size="sm" />
+                      </View>
+
+                      <Text
+                        style={{
+                          fontSize: 13.5,
+                          color: theme.text,
+                          marginTop: 6,
+                          lineHeight: 19,
+                        }}
+                      >
+                        {result.explanationVi}
+                      </Text>
+
+                      {/* Standard Answer Box */}
+                      <View
                         style={[
-                          styles.breakdownRow,
-                          isTarget && {
-                            backgroundColor: theme.secondarySoft,
-                            borderRadius: 8,
-                            paddingHorizontal: 6,
-                            paddingVertical: 4,
-                          },
+                          styles.explainBox,
+                          { backgroundColor: theme.card, borderColor: theme.border },
                         ]}
                       >
                         <Text
                           style={{
-                            fontSize: 12.5,
-                            color: theme.text,
-                            lineHeight: 18,
+                            fontSize: 11.5,
+                            fontWeight: "900",
+                            color: theme.primary,
                           }}
                         >
-                          <Text
+                          ✅ CÂU HOÀN CHỈNH CHUẨN:
+                        </Text>
+                        <Text
+                          style={{
+                            fontSize: 16,
+                            fontWeight: "900",
+                            color: theme.text,
+                            marginTop: 3,
+                          }}
+                        >
+                          {result.sentence.textJa}
+                        </Text>
+                        <Text
+                          style={{
+                            fontSize: 12.5,
+                            color: theme.primary,
+                            marginTop: 2,
+                          }}
+                        >
+                          {result.sentence.readingKana}
+                        </Text>
+                        <Text
+                          style={{
+                            fontSize: 13,
+                            color: theme.textSecondary,
+                            marginTop: 3,
+                            fontWeight: "700",
+                          }}
+                        >
+                          🇻🇳 {result.sentence.meaningVi}
+                        </Text>
+
+                        {/* Token-by-token concise explanation */}
+                        <Text
+                          style={{
+                            fontSize: 12,
+                            fontWeight: "900",
+                            color: theme.secondary,
+                            marginTop: 10,
+                            marginBottom: 4,
+                          }}
+                        >
+                          💡 Giải thích ngắn cấu trúc câu:
+                        </Text>
+                        {result.sentence.tokens.map((tok, ti) => {
+                          const isTarget = Boolean(tok.is_grammar_target);
+                          return (
+                            <View
+                              key={`exp-${ti}`}
+                              style={[
+                                styles.breakdownRow,
+                                isTarget && {
+                                  backgroundColor: theme.secondarySoft,
+                                  borderRadius: 8,
+                                  paddingHorizontal: 6,
+                                  paddingVertical: 4,
+                                },
+                              ]}
+                            >
+                              <Text
+                                style={{
+                                  fontSize: 12.5,
+                                  color: theme.text,
+                                  lineHeight: 18,
+                                }}
+                              >
+                                <Text
+                                  style={{
+                                    fontWeight: "900",
+                                    color: isTarget ? theme.secondary : theme.text,
+                                  }}
+                                >
+                                  {ti + 1}. {tok.surface_ja}
+                                </Text>
+                                {hasKanji(tok.surface_ja) &&
+                                tok.reading_kana &&
+                                tok.reading_kana !== tok.surface_ja ? (
+                                  <Text
+                                    style={{
+                                      color: theme.primary,
+                                      fontWeight: "700",
+                                    }}
+                                  >
+                                    {" "}
+                                    ({tok.reading_kana})
+                                  </Text>
+                                ) : null}
+                                {" — "}
+                                <Text style={{ color: theme.textSecondary }}>
+                                  {tok.grammatical_role_vi || "Thành phần câu"}
+                                </Text>
+                                {isTarget ? (
+                                  <Text
+                                    style={{
+                                      color: theme.secondary,
+                                      fontWeight: "900",
+                                    }}
+                                  >
+                                    {" "}
+                                    ★ Ngữ pháp chính
+                                  </Text>
+                                ) : null}
+                              </Text>
+                            </View>
+                          );
+                        })}
+
+                        {/* Show decoys in Advanced Mode */}
+                        {difficulty === "advanced" && activeDecoys.length > 0 && (
+                          <View
                             style={{
-                              fontWeight: "900",
-                              color: isTarget ? theme.secondary : theme.text,
+                              marginTop: 8,
+                              paddingTop: 8,
+                              borderTopWidth: 1,
+                              borderTopColor: theme.border,
                             }}
                           >
-                            {ti + 1}. {tok.surface_ja}
-                          </Text>
-                          {hasKanji(tok.surface_ja) &&
-                          tok.reading_kana &&
-                          tok.reading_kana !== tok.surface_ja ? (
                             <Text
                               style={{
-                                color: theme.primary,
-                                fontWeight: "700",
+                                fontSize: 11.5,
+                                fontWeight: "800",
+                                color: theme.warning,
                               }}
                             >
-                              {" "}
-                              ({tok.reading_kana})
+                              🎭 Mảnh gây nhiễu (không dùng trong câu này):{" "}
+                              {activeDecoys.map((d) => `「${d.text}」`).join(" · ")}
                             </Text>
-                          ) : null}
-                          {" — "}
-                          <Text style={{ color: theme.textSecondary }}>
-                            {tok.grammatical_role_vi || "Thành phần câu"}
-                          </Text>
-                          {isTarget ? (
-                            <Text
-                              style={{
-                                color: theme.secondary,
-                                fontWeight: "900",
-                              }}
-                            >
-                              {" "}
-                              ★ Ngữ pháp chính
-                            </Text>
-                          ) : null}
-                        </Text>
+                          </View>
+                        )}
                       </View>
-                    );
-                  })}
 
-                  {/* Show decoys in Advanced Mode */}
-                  {difficulty === "advanced" && activeDecoys.length > 0 && (
-                    <View
-                      style={{
-                        marginTop: 8,
-                        paddingTop: 8,
-                        borderTopWidth: 1,
-                        borderTopColor: theme.border,
-                      }}
-                    >
-                      <Text
-                        style={{
-                          fontSize: 11.5,
-                          fontWeight: "800",
-                          color: theme.warning,
-                        }}
-                      >
-                        🎭 Mảnh gây nhiễu (không dùng trong câu này):{" "}
-                        {activeDecoys.map((d) => `「${d.text}」`).join(" · ")}
-                      </Text>
-                    </View>
-                  )}
-                </View>
-
-                {result.isCorrect && (
-                  <SakuraButton
-                    title="Luyện câu tiếp theo →"
-                    icon="arrow-forward-circle"
-                    onPress={() => setIdx((i) => i + 1)}
-                    style={{ marginTop: 10 }}
-                  />
+                      <View style={{ flexDirection: "row", gap: 10, marginTop: 14 }}>
+                        <SakuraButton
+                          title="Đóng"
+                          variant="outline"
+                          onPress={() => {
+                            setResult(null);
+                          }}
+                          style={{ flex: 0.9 }}
+                        />
+                        <SakuraButton
+                          title="Câu tiếp theo →"
+                          icon="arrow-forward"
+                          onPress={() => {
+                            setResult(null);
+                            if (studyMode === "new") {
+                              setDeckSeed((s) => s + 1);
+                              setIdx(0);
+                            } else {
+                              setIdx((i) => i + 1);
+                            }
+                          }}
+                          style={{ flex: 1.3 }}
+                        />
+                      </View>
+                    </ScrollView>
+                  </View>
                 )}
               </View>
-            )}
+            </Modal>
           </SakuraCard>
         )}
       </SakuraStateView>

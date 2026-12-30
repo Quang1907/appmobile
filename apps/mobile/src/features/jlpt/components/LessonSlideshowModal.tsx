@@ -28,6 +28,7 @@ import { FuriganaText } from '../../../components/FuriganaText';
 import { JlptBadge, PosBadge } from '../../../components/PosBadge';
 import { SakuraButton, SakuraCard, SpeakButton } from '../../../components/SakuraPrimitives';
 import { speakJapanese, stopSpeaking } from '../../../lib/speech';
+import { useAppStore } from '../../../store/useAppStore';
 import { useSakuraTheme } from '../../../theme/sakuraTheme';
 import type { BilingualReadingPassage } from '../../practice/components/ReadingPassageCard';
 
@@ -319,54 +320,155 @@ function buildLessonSlides(data: SlideshowLessonData): SlideItem[] {
     slides.push({ kind: 'notes', id: 'notes', chapter: 'notes', label: 'Lưu ý & Mục tiêu' });
   }
 
-  // 2. ALL Vocabulary in the lesson (interleaved with quick Quiz every 8 words)
+  // 2. Vocabulary Quiz Questions (learners already studied vocab before grammar)
   const totalVocab = data.vocabulary.length;
-  data.vocabulary.forEach((v, i) => {
-    slides.push({
-      kind: 'vocab',
-      id: `v-${v.id}`,
-      chapter: 'vocab',
-      label: `Từ vựng (${i + 1}/${totalVocab})`,
-      vocab: v,
-      indexInSection: i + 1,
-      totalInSection: totalVocab,
-    });
+  if (totalVocab >= 2) {
+    data.vocabulary.forEach((v, i) => {
+      const mode = i % 3;
+      // Mode 0: Kanji/Hiragana -> chọn nghĩa tiếng Việt
+      // Mode 1 (if has Kanji): Kanji -> chọn cách đọc Hiragana
+      // Mode 2: Nghĩa tiếng Việt -> chọn từ tiếng Nhật
+      if (mode === 1 && v.kanji && v.kanji !== v.hiragana) {
+        const distractors = shuffleArr(
+          data.vocabulary.filter((x) => x.id !== v.id && x.hiragana !== v.hiragana)
+        )
+          .slice(0, 3)
+          .map((x) => x.hiragana);
+        if (distractors.length >= 1) {
+          slides.push({
+            kind: 'quiz',
+            id: `quiz-v-read-${v.id}`,
+            chapter: 'vocab',
+            label: `❓ Câu hỏi Từ vựng (${i + 1}/${totalVocab})`,
+            promptJa: v.kanji,
+            promptReading: '',
+            questionVi: 'Chọn cách đọc Hiragana đúng của từ vựng sau:',
+            options: shuffleArr([v.hiragana, ...distractors]),
+            correctOption: v.hiragana,
+          });
+          return;
+        }
+      }
 
-    if ((i + 1) % 8 === 0 && totalVocab >= 4) {
+      if (mode === 2) {
+        const formatWord = (x: SlideshowLessonData['vocabulary'][number]) =>
+          x.kanji && x.kanji !== x.hiragana ? `${x.kanji}（${x.hiragana}）` : x.hiragana;
+        const correctLabel = formatWord(v);
+        const distractors = shuffleArr(
+          data.vocabulary.filter((x) => x.id !== v.id && formatWord(x) !== correctLabel)
+        )
+          .slice(0, 3)
+          .map(formatWord);
+        if (distractors.length >= 1) {
+          slides.push({
+            kind: 'quiz',
+            id: `quiz-v-ja-${v.id}`,
+            chapter: 'vocab',
+            label: `❓ Câu hỏi Từ vựng (${i + 1}/${totalVocab})`,
+            promptJa: v.primary_meaning_vi,
+            promptReading: '',
+            questionVi: 'Chọn từ tiếng Nhật đúng với nghĩa tiếng Việt sau:',
+            options: shuffleArr([correctLabel, ...distractors]),
+            correctOption: correctLabel,
+          });
+          return;
+        }
+      }
+
       const distractors = shuffleArr(
         data.vocabulary.filter((x) => x.id !== v.id && x.primary_meaning_vi !== v.primary_meaning_vi)
       )
         .slice(0, 3)
         .map((x) => x.primary_meaning_vi);
-      if (distractors.length === 3) {
+      if (distractors.length >= 1) {
         slides.push({
           kind: 'quiz',
-          id: `quiz-v-${v.id}`,
+          id: `quiz-v-mean-${v.id}`,
           chapter: 'vocab',
-          label: '🎮 Ôn nhanh Từ vựng',
+          label: `❓ Câu hỏi Từ vựng (${i + 1}/${totalVocab})`,
           promptJa: v.kanji || v.hiragana,
-          promptReading: v.hiragana,
-          questionVi: 'Chọn nghĩa tiếng Việt đúng của từ vừa học:',
+          promptReading: v.kanji && v.kanji !== v.hiragana ? v.hiragana : '',
+          questionVi: 'Chọn nghĩa tiếng Việt đúng của từ vựng sau:',
           options: shuffleArr([v.primary_meaning_vi, ...distractors]),
           correctOption: v.primary_meaning_vi,
         });
       }
-    }
-  });
+    });
+  } else if (totalVocab === 1) {
+    const v = data.vocabulary[0]!;
+    slides.push({
+      kind: 'vocab',
+      id: `v-${v.id}`,
+      chapter: 'vocab',
+      label: 'Từ vựng (1/1)',
+      vocab: v,
+      indexInSection: 1,
+      totalInSection: 1,
+    });
+  }
 
-  // 3. ALL Kanji in the lesson
+  // 3. Kanji Quiz Questions (learners already studied kanji before grammar)
   const totalKanji = data.kanji.length;
-  data.kanji.forEach((k, i) => {
+  if (totalKanji >= 2) {
+    data.kanji.forEach((k, i) => {
+      const formatKanjiMeaning = (x: SlideshowLessonData['kanji'][number]) =>
+        `【${x.han_viet.toUpperCase()}】 ${x.meaning_vi}`;
+      const askCharacter = i % 2 === 1;
+
+      if (askCharacter) {
+        const distractors = shuffleArr(
+          data.kanji.filter((x) => x.id !== k.id && x.character_ja !== k.character_ja)
+        )
+          .slice(0, 3)
+          .map((x) => x.character_ja);
+        if (distractors.length >= 1) {
+          slides.push({
+            kind: 'quiz',
+            id: `quiz-k-char-${k.id}`,
+            chapter: 'kanji',
+            label: `❓ Câu hỏi Kanji (${i + 1}/${totalKanji})`,
+            promptJa: formatKanjiMeaning(k),
+            promptReading: `${k.stroke_count} nét`,
+            questionVi: 'Chọn chữ Kanji đúng với âm Hán Việt & nghĩa sau:',
+            options: shuffleArr([k.character_ja, ...distractors]),
+            correctOption: k.character_ja,
+          });
+          return;
+        }
+      }
+
+      const correctMeaning = formatKanjiMeaning(k);
+      const distractors = shuffleArr(
+        data.kanji.filter((x) => x.id !== k.id && formatKanjiMeaning(x) !== correctMeaning)
+      )
+        .slice(0, 3)
+        .map(formatKanjiMeaning);
+      if (distractors.length >= 1) {
+        slides.push({
+          kind: 'quiz',
+          id: `quiz-k-mean-${k.id}`,
+          chapter: 'kanji',
+          label: `❓ Câu hỏi Kanji (${i + 1}/${totalKanji})`,
+          promptJa: k.character_ja,
+          promptReading: `${k.stroke_count} nét`,
+          questionVi: 'Chọn âm Hán Việt & nghĩa đúng của chữ Kanji sau:',
+          options: shuffleArr([correctMeaning, ...distractors]),
+          correctOption: correctMeaning,
+        });
+      }
+    });
+  } else if (totalKanji === 1) {
+    const k = data.kanji[0]!;
     slides.push({
       kind: 'kanji',
       id: `k-${k.id}`,
       chapter: 'kanji',
-      label: `Kanji (${i + 1}/${totalKanji})`,
+      label: 'Kanji (1/1)',
       kanji: k,
-      indexInSection: i + 1,
-      totalInSection: totalKanji,
+      indexInSection: 1,
+      totalInSection: 1,
     });
-  });
+  }
 
   // 4. ALL Grammar points in the lesson — split into bite-sized slides (Intro & Formula -> Rules & Caveats -> Individual Examples)
   const totalGrammar = data.grammar.length;
@@ -509,14 +611,15 @@ interface LessonSlideshowModalProps {
 
 export function LessonSlideshowModal({ visible, onClose, data }: LessonSlideshowModalProps) {
   const theme = useSakuraTheme();
+  const markLessonCompleted = useAppStore((s) => s.markLessonCompleted);
   const slides = useMemo(() => buildLessonSlides(data), [data]);
 
   const chapters = useMemo(() => {
     const labels: Record<ChapterKey, string> = {
       intro: 'Mở đầu',
       notes: 'Lưu ý',
-      vocab: `Từ vựng (${data.vocabulary.length})`,
-      kanji: `Kanji (${data.kanji.length})`,
+      vocab: `❓ Câu hỏi Từ vựng (${data.vocabulary.length})`,
+      kanji: `❓ Câu hỏi Kanji (${data.kanji.length})`,
       grammar: `Ngữ pháp (${data.grammar.length})`,
       sentences: 'Câu & Game',
       reading: 'Đọc hiểu',
@@ -546,6 +649,7 @@ export function LessonSlideshowModal({ visible, onClose, data }: LessonSlideshow
   const [scrambleChecked, setScrambleChecked] = useState<boolean | null>(null);
   const [fillInput, setFillInput] = useState('');
   const [fillChecked, setFillChecked] = useState<boolean | null>(null);
+  const [readingAnswers, setReadingAnswers] = useState<Record<number, number>>({});
 
   const current = slides[idx] ?? slides[0]!;
   const isFirst = idx === 0;
@@ -557,6 +661,7 @@ export function LessonSlideshowModal({ visible, onClose, data }: LessonSlideshow
     setScrambleChecked(null);
     setFillInput('');
     setFillChecked(null);
+    setReadingAnswers({});
   };
 
   const restartAll = () => {
@@ -1389,6 +1494,115 @@ export function LessonSlideshowModal({ visible, onClose, data }: LessonSlideshow
                     🇻🇳 {current.passage.translationVi}
                   </Text>
                 </View>
+
+                {current.passage.questions && current.passage.questions.length > 0 && (
+                  <View style={{ width: '100%', marginTop: 14, gap: 12 }}>
+                    <Text style={{ fontSize: 13, fontWeight: '900', color: theme.primary }}>
+                      ❓ CÂU HỎI ĐỌC HIỂU ({current.passage.questions.length} câu):
+                    </Text>
+                    {current.passage.questions.map((q, qIdx) => {
+                      const pickedIdx = readingAnswers[qIdx];
+                      const answered = pickedIdx !== undefined;
+                      const isCorrect = pickedIdx === q.correctIndex;
+                      return (
+                        <View
+                          key={q.id ?? qIdx}
+                          style={{
+                            width: '100%',
+                            backgroundColor: theme.card,
+                            borderColor: theme.border,
+                            borderWidth: 1,
+                            borderRadius: 12,
+                            padding: 12,
+                            gap: 8,
+                          }}
+                        >
+                          <Text style={{ fontSize: 14, fontWeight: '900', color: theme.text }}>
+                            Câu {qIdx + 1}: {q.questionJa}
+                          </Text>
+                          {q.questionVi ? (
+                            <Text style={{ fontSize: 12.5, color: theme.textSecondary, fontWeight: '600' }}>
+                              🇻🇳 {q.questionVi}
+                            </Text>
+                          ) : null}
+                          <View style={{ gap: 7, marginTop: 4 }}>
+                            {q.optionsJa.map((optJa, optIdx) => {
+                              const optLabel = ['A', 'B', 'C', 'D'][optIdx] ?? `${optIdx + 1}`;
+                              const isRightOpt = optIdx === q.correctIndex;
+                              const isPickedOpt = pickedIdx === optIdx;
+                              let bg = theme.bgSoft;
+                              let border = theme.border;
+                              if (answered) {
+                                if (isRightOpt) {
+                                  bg = theme.successSoft;
+                                  border = theme.success;
+                                } else if (isPickedOpt && !isRightOpt) {
+                                  bg = theme.dangerSoft;
+                                  border = theme.danger;
+                                }
+                              }
+                              return (
+                                <Pressable
+                                  key={optIdx}
+                                  disabled={answered}
+                                  onPress={() => {
+                                    setReadingAnswers((prev) => ({ ...prev, [qIdx]: optIdx }));
+                                    recordGameResult(optIdx === q.correctIndex);
+                                  }}
+                                  style={{
+                                    flexDirection: 'row',
+                                    alignItems: 'center',
+                                    justifyContent: 'space-between',
+                                    backgroundColor: bg,
+                                    borderColor: border,
+                                    borderWidth: 1.5,
+                                    borderRadius: 10,
+                                    paddingHorizontal: 12,
+                                    paddingVertical: 10,
+                                    gap: 8,
+                                  }}
+                                >
+                                  <View style={{ flex: 1 }}>
+                                    <Text style={{ fontSize: 14, fontWeight: '800', color: theme.text }}>
+                                      {optLabel}. {optJa}
+                                    </Text>
+                                    {q.optionsVi?.[optIdx] ? (
+                                      <Text style={{ fontSize: 12, color: theme.textSecondary, marginTop: 2 }}>
+                                        {q.optionsVi[optIdx]}
+                                      </Text>
+                                    ) : null}
+                                  </View>
+                                  {answered && isRightOpt && (
+                                    <Ionicons name="checkmark-circle" size={20} color={theme.success} />
+                                  )}
+                                  {answered && isPickedOpt && !isRightOpt && (
+                                    <Ionicons name="close-circle" size={20} color={theme.danger} />
+                                  )}
+                                </Pressable>
+                              );
+                            })}
+                          </View>
+                          {answered && q.explanationVi ? (
+                            <View
+                              style={{
+                                backgroundColor: isCorrect ? theme.successSoft : theme.warningSoft,
+                                borderColor: isCorrect ? theme.success : theme.warning,
+                                borderWidth: 1,
+                                borderRadius: 10,
+                                padding: 10,
+                                marginTop: 4,
+                              }}
+                            >
+                              <Text style={{ fontSize: 12.5, fontWeight: '800', color: theme.text }}>
+                                {isCorrect ? '✅ Chính xác!' : '💡 Giải thích:'} {q.explanationVi}
+                              </Text>
+                            </View>
+                          ) : null}
+                        </View>
+                      );
+                    })}
+                  </View>
+                )}
               </SakuraCard>
             )}
 
@@ -1412,6 +1626,7 @@ export function LessonSlideshowModal({ visible, onClose, data }: LessonSlideshow
                     title="Xong bài học"
                     icon="checkmark-done"
                     onPress={() => {
+                      markLessonCompleted(data.lesson.id);
                       stopSpeaking();
                       onClose();
                     }}
@@ -1430,6 +1645,7 @@ export function LessonSlideshowModal({ visible, onClose, data }: LessonSlideshow
             title={isLast ? 'Hoàn tất ✓' : 'Tiếp theo →'}
             onPress={() => {
               if (isLast) {
+                markLessonCompleted(data.lesson.id);
                 stopSpeaking();
                 onClose();
               } else {

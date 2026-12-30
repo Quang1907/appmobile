@@ -56,9 +56,13 @@ interface AppState {
   user: UserProfile | null;
   settings: AppSettings;
   isOfflineMode: boolean;
+  completedLessonIds: number[];
+  completedSentenceIds: number[];
 
   setHydrated: (v: boolean) => void;
   completeOnboarding: () => void;
+  markLessonCompleted: (lessonId: number) => void;
+  markSentenceCompleted: (sentenceId: number) => void;
   setSession: (payload: {
     accessToken: string;
     refreshToken: string;
@@ -83,9 +87,23 @@ export const useAppStore = create<AppState>()(
       user: null,
       settings: DEFAULT_SETTINGS,
       isOfflineMode: false,
+      completedLessonIds: [],
+      completedSentenceIds: [],
 
       setHydrated: (v) => set({ hydrated: v }),
       completeOnboarding: () => set({ hasCompletedOnboarding: true }),
+      markLessonCompleted: (lessonId) =>
+        set((state) => ({
+          completedLessonIds: state.completedLessonIds.includes(lessonId)
+            ? state.completedLessonIds
+            : [...state.completedLessonIds, lessonId],
+        })),
+      markSentenceCompleted: (sentenceId) =>
+        set((state) => ({
+          completedSentenceIds: state.completedSentenceIds.includes(sentenceId)
+            ? state.completedSentenceIds
+            : [...state.completedSentenceIds, sentenceId],
+        })),
       setSession: (payload) =>
         set((state) => ({
           accessToken: payload.accessToken,

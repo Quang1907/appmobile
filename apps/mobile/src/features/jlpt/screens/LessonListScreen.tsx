@@ -6,6 +6,7 @@ import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-
 import { JlptBadge } from '../../../components/PosBadge';
 import { SakuraCard, SakuraScreen, SakuraStateView } from '../../../components/SakuraPrimitives';
 import { apiRequest } from '../../../lib/api';
+import { useAppStore } from '../../../store/useAppStore';
 import { useSakuraTheme } from '../../../theme/sakuraTheme';
 
 interface LessonGrammarPreview {
@@ -40,6 +41,7 @@ export default function LessonListScreen() {
   const { level } = useLocalSearchParams<{ level: string }>();
   const router = useRouter();
   const theme = useSakuraTheme();
+  const completedLessonIds = useAppStore((s) => s.completedLessonIds);
 
   const [activeLevel, setActiveLevel] = useState<string>(
     level && LEVELS.includes(level.toUpperCase() as (typeof LEVELS)[number]) ? level.toUpperCase() : 'N5'
@@ -126,22 +128,56 @@ export default function LessonListScreen() {
         emptyTitle="Không tìm thấy bài học phù hợp"
         onRetry={() => refetch()}
       >
-        {filteredLessons.map((ls) => (
+        {filteredLessons.map((ls) => {
+          const isCompleted = completedLessonIds.includes(ls.id);
+          return (
           <SakuraCard
             key={ls.id}
             onPress={() => router.push(`/lessons/detail/${ls.id}`)}
-            style={{ marginBottom: 11, padding: 13 }}
+            style={{
+              marginBottom: 11,
+              padding: 13,
+              ...(isCompleted
+                ? {
+                    backgroundColor: theme.successSoft,
+                    borderColor: theme.success,
+                    borderWidth: 1.5,
+                  }
+                : {}),
+            }}
           >
             <View style={styles.rowBetween}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                <Text style={[styles.codePill, { backgroundColor: theme.primarySoft, color: theme.primary }]}>
-                  {ls.code}
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1 }}>
+                <Text
+                  style={[
+                    styles.codePill,
+                    {
+                      backgroundColor: isCompleted ? theme.success : theme.primarySoft,
+                      color: isCompleted ? '#FFF' : theme.primary,
+                    },
+                  ]}
+                >
+                  {isCompleted ? `✓ ${ls.code}` : ls.code}
                 </Text>
                 <Text style={{ fontSize: 11.5, fontWeight: '700', color: theme.textMuted }} numberOfLines={1}>
                   {ls.textbookTitle}
                 </Text>
               </View>
-              <Text style={{ fontSize: 11.5, color: theme.textMuted }}>⏱ {ls.estimatedMinutes}p</Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                {isCompleted && (
+                  <View
+                    style={{
+                      backgroundColor: theme.success,
+                      borderRadius: 999,
+                      paddingHorizontal: 8,
+                      paddingVertical: 2,
+                    }}
+                  >
+                    <Text style={{ fontSize: 10.5, fontWeight: '900', color: '#FFF' }}>Đã học</Text>
+                  </View>
+                )}
+                <Text style={{ fontSize: 11.5, color: theme.textMuted }}>⏱ {ls.estimatedMinutes}p</Text>
+              </View>
             </View>
 
             <Text style={[styles.lessonTitle, { color: theme.text }]}>{ls.titleVi}</Text>
@@ -197,7 +233,8 @@ export default function LessonListScreen() {
               <Text style={[styles.countItem, { color: theme.textSecondary }]}>💬 {ls.sentenceCount} câu</Text>
             </View>
           </SakuraCard>
-        ))}
+          );
+        })}
       </SakuraStateView>
     </SakuraScreen>
   );
