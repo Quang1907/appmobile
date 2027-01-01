@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useMemo, useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import Svg, { Path } from 'react-native-svg';
 import {
   SakuraButton,
   SakuraCard,
@@ -87,6 +88,13 @@ export default function MindMapDetailScreen() {
   const [focusBranchId, setFocusBranchId] = useState<number | null>(null);
   const [selectedNode, setSelectedNode] = useState<MindMapNodeItem | null>(null);
   const [localStatus, setLocalStatus] = useState<Record<number, NodeStatus>>({});
+  const [expandingNode, setExpandingNode] = useState(false);
+
+  // In-map quick quiz modal
+  const [showQuiz, setShowQuiz] = useState(false);
+  const [quizIdx, setQuizIdx] = useState(0);
+  const [quizPicked, setQuizPicked] = useState<string | null>(null);
+  const [quizScore, setQuizScore] = useState(0);
 
   const { data, isLoading, error, refetch } = useQuery({
     queryKey: ['mindmap-detail', id],
@@ -118,6 +126,45 @@ export default function MindMapDetailScreen() {
     () => nodes.filter((n) => n.node_type === 'WORD' || n.node_type === 'READING'),
     [nodes]
   );
+
+  const quizQuestions = useMemo(() => {
+    const valid = wordNodes.filter((w) => w.meaning_vi && w.label);
+    if (valid.length < 2) return [];
+    return valid.slice(0, 8).map((w, i) => {
+      const askReading = i % 2 === 1 && Boolean(w.reading && w.reading !== w.label);
+      const correct = askReading ? w.reading! : w.meaning_vi!;
+      const distractors = valid
+        .filter((x) => x.id !== w.id)
+        .map((x) => (askReading ? x.reading || x.meaning_vi! : x.meaning_vi!))
+        .filter((v, idx, arr) => v && v !== correct && arr.indexOf(v) === idx)
+        .slice(0, 3);
+      return {
+        node: w,
+        prompt: askReading ? `Cách đọc của 「${w.label}」 là gì?` : `Nghĩa của 「${w.label}${w.reading ? ` (${w.reading})` : ''}」 là gì?`,
+        correct,
+        options: [correct, ...distractors].sort(),
+      };
+    });
+  }, [wordNodes]);
+
+  const handleExpandNodeToNewMap = async (node: MindMapNodeItem) => {
+    setExpandingNode(true);
+    try {
+      const res = await apiRequest<{ map: { id: number } }>('/mindmaps/generate', {
+        method: 'POST',
+        body: { query: node.label },
+      });
+      setSelectedNode(null);
+      queryClient.invalidateQueries({ queryKey: ['mindmaps-list'] });
+      if (res?.map?.id) {
+        router.push(`/mindmap/${res.map.id}`);
+      }
+    } catch (e) {
+      sakuraAlert.error('Chưa thể mở rộng từ này', (e as Error).message);
+    } finally {
+      setExpandingNode(false);
+    }
+  };
 
   const getStatus = (n: MindMapNodeItem): NodeStatus => localStatus[n.id] ?? n.progress_status ?? 'NEW';
 
@@ -240,7 +287,7 @@ export default function MindMapDetailScreen() {
             {/* VIEW 1: INTERACTIVE MIND MAP CANVAS */}
             {viewMode === 'mindmap' && (
               <View style={{ gap: 8 }}>
-                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
                   <View style={{ flexDirection: 'row', gap: 6 }}>
                     <Pressable onPress={() => setZoom((z) => Math.max(0.75, +(z - 0.15).toFixed(2)))} style={[styles.zoomBtn, { borderColor: theme.border, backgroundColor: theme.card }]}>
                       <Text style={{ fontWeight: '900', color: theme.text }}>－</Text>
@@ -252,18 +299,42 @@ export default function MindMapDetailScreen() {
                       <Text style={{ fontWeight: '900', color: theme.text }}>＋</Text>
                     </Pressable>
                   </View>
-                  {focusBranchId && (
-                    <Pressable onPress={() => setFocusBranchId(null)}>
-                      <Text style={{ fontSize: 12, fontWeight: '900', color: theme.primary }}>Hiện toàn bộ sơ đồ</Text>
-                    </Pressable>
-                  )}
+                  <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
+                    {quizQuestions.length > 0 && (
+                      <Pressable
+                        onPress={() => {
+                          setQuizIdx(0);
+                          setQuizPicked(null);
+                          setQuizScore(0);
+                          setShowQuiz(true);
+                        }}
+                        style={{
+                          backgroundColor: theme.primarySoft,
+                          borderColor: theme.primary,
+                          borderWidth: 1,
+                          borderRadius: 999,
+                          paddingHorizontal: 10,
+                          paddingVertical: 5,
+                        }}
+                      >
+                        <Text style={{ fontSize: 11.5, fontWeight: '900', color: theme.primary }}>
+                          ⚡ Ôn sơ đồ ({quizQuestions.length})
+                        </Text>
+                      </Pressable>
+                    )}
+                    {focusBranchId && (
+                      <Pressable onPress={() => setFocusBranchId(null)}>
+                        <Text style={{ fontSize: 12, fontWeight: '900', color: theme.primary }}>Hiện toàn bộ</Text>
+                      </Pressable>
+                    )}
+                  </View>
                 </View>
 
                 <ScrollView horizontal showsHorizontalScrollIndicator>
                   <View style={{ padding: 12, transform: [{ scale: zoom }], minWidth: 340 }}>
                     {/* Central Root Node */}
                     {rootNode && (
-                      <View style={{ alignItems: 'center', marginBottom: 16 }}>
+                      <View style={{ alignItems: 'center' }}>
                         <Pressable
                           onPress={() => setSelectedNode(rootNode)}
                           style={[styles.rootNode, { backgroundColor: theme.primary, borderColor: '#FFF' }]}
@@ -284,6 +355,31 @@ export default function MindMapDetailScreen() {
                         </Pressable>
                       </View>
                     )}
+
+                    {/* Curved SVG Bezier Connector Lines from Root Node -> Each Branch */}
+                    {visibleBranches.length > 0 && (() => {
+                      const colW = 224;
+                      const totalW = Math.max(colW, visibleBranches.length * colW);
+                      const rootX = totalW / 2;
+                      return (
+                        <Svg width={totalW} height={42} viewBox={`0 0 ${totalW} 42`}>
+                          {visibleBranches.map((br, bi) => {
+                            const targetX = bi * colW + colW / 2;
+                            const d = `M ${rootX} 0 C ${rootX} 22, ${targetX} 18, ${targetX} 42`;
+                            return (
+                              <Path
+                                key={br.id}
+                                d={d}
+                                stroke={br.color_hex}
+                                strokeWidth={2.5}
+                                fill="none"
+                                opacity={0.85}
+                              />
+                            );
+                          })}
+                        </Svg>
+                      );
+                    })()}
 
                     {/* Branches & Child Word Nodes */}
                     <View style={{ flexDirection: 'row', gap: 14, alignItems: 'flex-start' }}>
@@ -506,20 +602,104 @@ export default function MindMapDetailScreen() {
                 })}
               </View>
 
-              <View style={{ flexDirection: 'row', gap: 8, marginTop: 14 }}>
-                {selectedNode.vocabulary_id && (
+              <View style={{ gap: 8, marginTop: 14 }}>
+                {selectedNode.node_type === 'WORD' && (
                   <SakuraButton
-                    title="Mở từ điển →"
-                    variant="outline"
+                    title="🌱 Mở rộng từ này thành sơ đồ mới"
+                    variant="secondary"
+                    loading={expandingNode}
+                    onPress={() => handleExpandNodeToNewMap(selectedNode)}
+                  />
+                )}
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  {selectedNode.vocabulary_id && (
+                    <SakuraButton
+                      title="Mở từ điển →"
+                      variant="outline"
+                      onPress={() => {
+                        const vid = selectedNode.vocabulary_id;
+                        setSelectedNode(null);
+                        router.push(`/vocabulary/${vid}`);
+                      }}
+                      style={{ flex: 1 }}
+                    />
+                  )}
+                  <SakuraButton title="Đóng" onPress={() => setSelectedNode(null)} style={{ flex: 1 }} />
+                </View>
+              </View>
+            </View>
+          )}
+        </View>
+      </Modal>
+
+      {/* In-Map Quick Quiz Modal */}
+      <Modal visible={showQuiz} transparent animationType="fade" onRequestClose={() => setShowQuiz(false)}>
+        <View style={styles.modalBackdrop}>
+          {quizQuestions[quizIdx] && (
+            <View style={[styles.modalCard, { backgroundColor: theme.card, borderColor: theme.primary }]}>
+              <Text style={{ fontSize: 12, fontWeight: '900', color: theme.primary }}>
+                ⚡ ÔN TẬP SƠ ĐỒ · CÂU {quizIdx + 1}/{quizQuestions.length} · ĐIỂM: {quizScore}
+              </Text>
+              <Text style={{ fontSize: 16, fontWeight: '900', color: theme.text, marginTop: 8, marginBottom: 10 }}>
+                {quizQuestions[quizIdx]!.prompt}
+              </Text>
+              <View style={{ gap: 7 }}>
+                {quizQuestions[quizIdx]!.options.map((opt, oi) => {
+                  const isRight = opt === quizQuestions[quizIdx]!.correct;
+                  const isPicked = quizPicked === opt;
+                  let bg = theme.bgSoft;
+                  let border = theme.border;
+                  if (quizPicked !== null) {
+                    if (isRight) {
+                      bg = theme.successSoft;
+                      border = theme.success;
+                    } else if (isPicked) {
+                      bg = theme.dangerSoft;
+                      border = theme.danger;
+                    }
+                  }
+                  return (
+                    <Pressable
+                      key={oi}
+                      disabled={quizPicked !== null}
+                      onPress={() => {
+                        setQuizPicked(opt);
+                        if (isRight) setQuizScore((s) => s + 1);
+                      }}
+                      style={{
+                        borderWidth: 1.5,
+                        borderRadius: 10,
+                        paddingHorizontal: 12,
+                        paddingVertical: 10,
+                        backgroundColor: bg,
+                        borderColor: border,
+                      }}
+                    >
+                      <Text style={{ fontSize: 14, fontWeight: '800', color: theme.text }}>{opt}</Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+              <View style={{ flexDirection: 'row', gap: 8, marginTop: 14 }}>
+                <SakuraButton title="Đóng" variant="outline" onPress={() => setShowQuiz(false)} style={{ flex: 1 }} />
+                {quizPicked !== null && (
+                  <SakuraButton
+                    title={quizIdx + 1 >= quizQuestions.length ? 'Xong ✓' : 'Câu tiếp →'}
                     onPress={() => {
-                      const vid = selectedNode.vocabulary_id;
-                      setSelectedNode(null);
-                      router.push(`/vocabulary/${vid}`);
+                      if (quizIdx + 1 >= quizQuestions.length) {
+                        setShowQuiz(false);
+                        sakuraAlert.success(
+                          '🎉 Hoàn thành ôn sơ đồ!',
+                          `Bạn trả lời đúng ${quizScore}/${quizQuestions.length} câu.`
+                        );
+                      } else {
+                        setQuizIdx((i) => i + 1);
+                        setQuizPicked(null);
+                      }
                     }}
                     style={{ flex: 1 }}
                   />
                 )}
-                <SakuraButton title="Đóng" onPress={() => setSelectedNode(null)} style={{ flex: 1 }} />
               </View>
             </View>
           )}
