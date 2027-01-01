@@ -22,6 +22,8 @@ import { errorsRouter } from './modules/learning/errors.routes.js';
 import { feedbackRouter } from './modules/community/feedback.routes.js';
 import { goalBrainRouter } from './modules/goal-brain/goalBrain.routes.js';
 import { learningRouter } from './modules/learning/learning.routes.js';
+import { learningTopicsRouter } from './modules/learning-topics/learningTopics.routes.js';
+import { mindMapsRouter } from './modules/mindmaps/mindmaps.routes.js';
 import { notificationsRouter } from './modules/community/notifications.routes.js';
 import { progressRouter } from './modules/learning/progress.routes.js';
 import { reviewsRouter } from './modules/learning/reviews.routes.js';
@@ -64,6 +66,8 @@ export function createApp() {
   app.use('/api/audio', audioRouter);
   app.use('/api/progress', progressRouter);
   app.use('/api/learning', learningRouter);
+  app.use('/api/learning-topics', learningTopicsRouter);
+  app.use('/api/mindmaps', mindMapsRouter);
   app.use('/api/errors', errorsRouter);
   app.use('/api/notifications', notificationsRouter);
   app.use('/api/reviews', reviewsRouter);

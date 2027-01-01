@@ -1,0 +1,108 @@
+-- Migration: 002_vocabulary_mindmaps.sql (UP)
+-- Japanese Vocabulary Network (日本語語彙ネットワーク)
+
+CREATE TABLE IF NOT EXISTS mind_maps (
+  id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  slug VARCHAR(140) NOT NULL,
+  title VARCHAR(180) NOT NULL,
+  title_reading VARCHAR(180) NULL,
+  meaning_vi VARCHAR(255) NOT NULL,
+  map_type ENUM('KANJI_ROOT', 'SEMANTIC_NETWORK') NOT NULL DEFAULT 'KANJI_ROOT',
+  root_kanji_id INT UNSIGNED NULL,
+  root_vocabulary_id INT UNSIGNED NULL,
+  jlpt_level VARCHAR(16) NULL,
+  description TEXT NULL,
+  mnemonic_vi TEXT NULL,
+  status ENUM('ACTIVE', 'HIDDEN', 'DRAFT') NOT NULL DEFAULT 'ACTIVE',
+  verification_status ENUM('VERIFIED', 'AI_SUGGESTED', 'ADMIN_CREATED', 'USER_CREATED') NOT NULL DEFAULT 'VERIFIED',
+  created_by_user_id INT UNSIGNED NULL,
+  deleted_at DATETIME NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_mind_maps_slug (slug),
+  KEY idx_mind_maps_type_status (map_type, status, deleted_at),
+  CONSTRAINT fk_mm_root_kanji FOREIGN KEY (root_kanji_id) REFERENCES kanji(id) ON DELETE SET NULL,
+  CONSTRAINT fk_mm_root_vocab FOREIGN KEY (root_vocabulary_id) REFERENCES vocabulary(id) ON DELETE SET NULL,
+  CONSTRAINT fk_mm_user FOREIGN KEY (created_by_user_id) REFERENCES users(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS mind_map_nodes (
+  id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  mindmap_id INT UNSIGNED NOT NULL,
+  parent_id INT UNSIGNED NULL,
+  vocabulary_id INT UNSIGNED NULL,
+  kanji_id INT UNSIGNED NULL,
+  node_type ENUM('ROOT', 'BRANCH', 'WORD', 'READING', 'EXAMPLE') NOT NULL DEFAULT 'WORD',
+  label VARCHAR(180) NOT NULL,
+  reading VARCHAR(180) NULL,
+  romaji VARCHAR(180) NULL,
+  han_viet VARCHAR(160) NULL,
+  meaning_vi VARCHAR(255) NULL,
+  word_type_label VARCHAR(80) NULL,
+  jlpt_level VARCHAR(16) NULL,
+  category_key VARCHAR(64) NULL,
+  color_hex VARCHAR(16) NOT NULL DEFAULT '#E91E63',
+  example_ja TEXT NULL,
+  example_vi TEXT NULL,
+  usage_note_vi TEXT NULL,
+  display_order INT UNSIGNED NOT NULL DEFAULT 1,
+  verification_status ENUM('VERIFIED', 'AI_SUGGESTED', 'ADMIN_CREATED', 'USER_CREATED') NOT NULL DEFAULT 'VERIFIED',
+  metadata JSON NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  KEY idx_mmn_mindmap_parent (mindmap_id, parent_id, display_order),
+  KEY idx_mmn_vocab (vocabulary_id),
+  KEY idx_mmn_kanji (kanji_id),
+  CONSTRAINT fk_mmn_mindmap FOREIGN KEY (mindmap_id) REFERENCES mind_maps(id) ON DELETE CASCADE,
+  CONSTRAINT fk_mmn_parent FOREIGN KEY (parent_id) REFERENCES mind_map_nodes(id) ON DELETE CASCADE,
+  CONSTRAINT fk_mmn_vocab FOREIGN KEY (vocabulary_id) REFERENCES vocabulary(id) ON DELETE SET NULL,
+  CONSTRAINT fk_mmn_kanji FOREIGN KEY (kanji_id) REFERENCES kanji(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS mind_map_relations (
+  id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  mindmap_id INT UNSIGNED NOT NULL,
+  source_node_id INT UNSIGNED NOT NULL,
+  target_node_id INT UNSIGNED NOT NULL,
+  relation_type ENUM(
+    'SAME_KANJI',
+    'SAME_READING',
+    'COMPOUND_WORD',
+    'SYNONYM',
+    'ANTONYM',
+    'RELATED_MEANING',
+    'SAME_CONTEXT',
+    'ACTION_RELATION',
+    'CAUSE_EFFECT',
+    'PART_WHOLE',
+    'CATEGORY_MEMBER'
+  ) NOT NULL DEFAULT 'RELATED_MEANING',
+  description VARCHAR(255) NULL,
+  verification_status ENUM('VERIFIED', 'AI_SUGGESTED', 'ADMIN_CREATED', 'USER_CREATED') NOT NULL DEFAULT 'VERIFIED',
+  source ENUM('LINGUISTIC_VERIFIED', 'AI_PROPOSED', 'ADMIN', 'USER') NOT NULL DEFAULT 'LINGUISTIC_VERIFIED',
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  KEY idx_mmr_mindmap (mindmap_id),
+  KEY idx_mmr_pair (source_node_id, target_node_id),
+  CONSTRAINT fk_mmr_mindmap FOREIGN KEY (mindmap_id) REFERENCES mind_maps(id) ON DELETE CASCADE,
+  CONSTRAINT fk_mmr_src FOREIGN KEY (source_node_id) REFERENCES mind_map_nodes(id) ON DELETE CASCADE,
+  CONSTRAINT fk_mmr_tgt FOREIGN KEY (target_node_id) REFERENCES mind_map_nodes(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS mind_map_node_progress (
+  id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  user_id INT UNSIGNED NOT NULL,
+  node_id INT UNSIGNED NOT NULL,
+  status ENUM('NEW', 'LEARNING', 'LEARNED', 'MASTERED', 'REVIEW') NOT NULL DEFAULT 'LEARNING',
+  review_count INT UNSIGNED NOT NULL DEFAULT 1,
+  last_studied_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_mmnp_user_node (user_id, node_id),
+  KEY idx_mmnp_user_status (user_id, status),
+  CONSTRAINT fk_mmnp_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+  CONSTRAINT fk_mmnp_node FOREIGN KEY (node_id) REFERENCES mind_map_nodes(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

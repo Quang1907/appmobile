@@ -58,11 +58,13 @@ interface AppState {
   isOfflineMode: boolean;
   completedLessonIds: number[];
   completedSentenceIds: number[];
+  completedTopicLessonIds: number[];
 
   setHydrated: (v: boolean) => void;
   completeOnboarding: () => void;
   markLessonCompleted: (lessonId: number) => void;
   markSentenceCompleted: (sentenceId: number) => void;
+  markTopicLessonCompleted: (lessonId: number) => void;
   setSession: (payload: {
     accessToken: string;
     refreshToken: string;
@@ -89,6 +91,7 @@ export const useAppStore = create<AppState>()(
       isOfflineMode: false,
       completedLessonIds: [],
       completedSentenceIds: [],
+      completedTopicLessonIds: [],
 
       setHydrated: (v) => set({ hydrated: v }),
       completeOnboarding: () => set({ hasCompletedOnboarding: true }),
@@ -103,6 +106,12 @@ export const useAppStore = create<AppState>()(
           completedSentenceIds: state.completedSentenceIds.includes(sentenceId)
             ? state.completedSentenceIds
             : [...state.completedSentenceIds, sentenceId],
+        })),
+      markTopicLessonCompleted: (lessonId) =>
+        set((state) => ({
+          completedTopicLessonIds: state.completedTopicLessonIds.includes(lessonId)
+            ? state.completedTopicLessonIds
+            : [...state.completedTopicLessonIds, lessonId],
         })),
       setSession: (payload) =>
         set((state) => ({

@@ -175,6 +175,30 @@ function AppShell() {
           options={{ title: "Nội dung bài học" }}
         />
         <Stack.Screen
+          name="topics/index"
+          options={{ title: "Chủ đề Kiến thức Tiếng Nhật" }}
+        />
+        <Stack.Screen
+          name="topics/tables"
+          options={{ title: "Toàn bộ bảng kiến thức tiếng Nhật" }}
+        />
+        <Stack.Screen
+          name="topics/review"
+          options={{ title: "Ôn tập & Game Phản Xạ Chủ đề" }}
+        />
+        <Stack.Screen
+          name="mindmap/index"
+          options={{ title: "Sơ đồ tư duy từ vựng" }}
+        />
+        <Stack.Screen
+          name="mindmap/[id]"
+          options={{ title: "Chi tiết Sơ đồ tư duy" }}
+        />
+        <Stack.Screen
+          name="topics/lesson/[id]"
+          options={{ title: "Bài học theo chủ đề" }}
+        />
+        <Stack.Screen
           name="vocabulary/[id]"
           options={{ title: "Chi tiết từ vựng" }}
         />

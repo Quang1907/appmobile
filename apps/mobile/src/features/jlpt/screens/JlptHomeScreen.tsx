@@ -1,3 +1,4 @@
+import { Ionicons } from '@expo/vector-icons';
 import { JLPT_COLORS, type JlptCode } from '@sakura/shared';
 import { useQuery } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
@@ -45,6 +46,40 @@ export default function JlptLevelsScreen() {
       <Text style={{ fontSize: 13.5, color: theme.textSecondary, marginBottom: 14 }}>
         Mỗi cấp độ kết hợp bài học theo giáo trình, từ vựng phân loại chuẩn, KanjiVG, ngữ pháp tương thích và kiểm tra chia thể.
       </Text>
+
+      <SakuraCard
+        onPress={() => router.push('/topics')}
+        style={{
+          marginBottom: 14,
+          backgroundColor: theme.primarySoft,
+          borderColor: theme.primary,
+          borderWidth: 1.5,
+        }}
+      >
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+          <View
+            style={{
+              width: 44,
+              height: 44,
+              borderRadius: 14,
+              backgroundColor: theme.primary,
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <Ionicons name="library" size={22} color="#FFF" />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={{ fontSize: 15.5, fontWeight: '900', color: theme.primary }}>
+              🌸 Chủ đề Kiến thức Tiếng Nhật (17 nhóm)
+            </Text>
+            <Text style={{ fontSize: 12.5, color: theme.textSecondary, marginTop: 2 }}>
+              Số đếm · Thời gian · Ngày tháng · Lượng từ · Vị trí · Gia đình · Màu sắc...
+            </Text>
+          </View>
+          <Ionicons name="chevron-forward" size={20} color={theme.primary} />
+        </View>
+      </SakuraCard>
 
       <SakuraStateView
         loading={isLoading}

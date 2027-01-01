@@ -21,6 +21,8 @@ const PRACTICE_TILES: Array<{
   route: string;
   color: string;
 }> = [
+  { title: 'Chủ đề Kiến thức (17 nhóm)', subtitle: 'Số đếm · Giờ · Lượng từ · Bảng chuẩn', icon: 'library', route: '/topics', color: '#E91E63' },
+  { title: 'Sơ đồ tư duy từ vựng', subtitle: 'Kanji gốc · Mạng ngữ nghĩa · Tree', icon: 'git-network', route: '/mindmap', color: '#0284C7' },
   { title: 'AI Goal Brain', subtitle: 'Lập kế hoạch · Phê duyệt · Tự điều chỉnh', icon: 'flag', route: '/goal-brain', color: '#E11D48' },
   { title: 'Trung tâm Thông minh', subtitle: 'FSRS · Gom nhóm lỗi · AI Advisor', icon: 'analytics', route: '/learning-center', color: '#7C3AED' },
   { title: 'Ghép Từ + Ngữ pháp', subtitle: 'Chọn ngữ pháp → chia thể → đặt câu', icon: 'git-merge', route: '/practice/grammar-vocab', color: '#E85D88' },
@@ -207,6 +209,41 @@ export default function HomeDashboardScreen() {
         <Text style={[styles.flagshipDesc, { color: theme.textSecondary }]}>
           Chọn ngữ pháp → Lọc đúng từ vựng tương thích → Tự nhập dạng chia thể → Kiểm tra & giải thích quy tắc → AI tạo câu ví dụ & luyện nghe nói!
         </Text>
+      </SakuraCard>
+
+      {/* Featured: Japanese Learning Topics (17 Categories) */}
+      <SakuraCard
+        onPress={() => router.push('/topics')}
+        style={{
+          marginBottom: 14,
+          backgroundColor: theme.isDark ? '#1E293B' : '#F3E8FF',
+          borderColor: theme.secondary,
+          borderWidth: 1.5,
+        }}
+      >
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+          <View
+            style={{
+              width: 46,
+              height: 46,
+              borderRadius: 14,
+              backgroundColor: theme.secondary,
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <Ionicons name="library" size={23} color="#FFF" />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={{ fontSize: 15.5, fontWeight: '900', color: theme.text }}>
+              🌸 Chủ đề Kiến thức Tiếng Nhật (17 nhóm)
+            </Text>
+            <Text style={{ fontSize: 12.5, color: theme.textSecondary, marginTop: 2 }}>
+              Số đếm · Thời gian · Ngày tháng · Lượng từ · Vị trí · Gia đình · Màu sắc... (55 bài & 17 bảng)
+            </Text>
+          </View>
+          <Ionicons name="chevron-forward" size={20} color={theme.secondary} />
+        </View>
       </SakuraCard>
 
       {/* Study by Taxonomy Quick Access (Topics, Word Types, Verb Groups, Transitivity) */}
