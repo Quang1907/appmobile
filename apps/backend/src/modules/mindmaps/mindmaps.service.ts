@@ -73,31 +73,8 @@ export async function generateMindMapFromQuery(queryStr: string, userId?: number
 
   let branchOrder = 1;
 
-  // Branch 1: Readings (if Kanji)
-  if (isKanjiMode && (onReadings.length > 0 || kunReadings.length > 0)) {
-    const bRes = await executeSql(
-      `INSERT INTO mind_map_nodes (mindmap_id, parent_id, node_type, label, reading, meaning_vi, category_key, color_hex, display_order, verification_status)
-       VALUES (?, ?, 'BRANCH', 'Cách đọc (読み方)', 'よみかた', 'Âm On & Âm Kun chuẩn từ điển', 'reading', '#2563EB', ?, 'VERIFIED')`,
-      [mapId, rootNodeId, branchOrder++]
-    );
-    const branchId = bRes.insertId;
-    if (onReadings.length > 0) {
-      await executeSql(
-        `INSERT INTO mind_map_nodes (mindmap_id, parent_id, node_type, label, reading, meaning_vi, category_key, color_hex, display_order, verification_status)
-         VALUES (?, ?, 'READING', ?, ?, 'Âm On-yomi (thường dùng trong từ ghép)', 'reading', '#2563EB', 1, 'VERIFIED')`,
-        [mapId, branchId, `音読み: ${onReadings.join('・')}`, onReadings.join('・')]
-      );
-    }
-    if (kunReadings.length > 0) {
-      await executeSql(
-        `INSERT INTO mind_map_nodes (mindmap_id, parent_id, node_type, label, reading, meaning_vi, category_key, color_hex, display_order, verification_status)
-         VALUES (?, ?, 'READING', ?, ?, 'Âm Kun-yomi (cách đọc thuần Nhật)', 'reading', '#2563EB', 2, 'VERIFIED')`,
-        [mapId, branchId, `訓読み: ${kunReadings.join('・')}`, kunReadings.join('・')]
-      );
-    }
-  }
-
   // Group real words by word_type_vi (Danh từ, Động từ, Tính từ...)
+  // Readings (音読み / 訓読み) are displayed directly underneath the central Kanji on the Root Node.
   const groups = new Map<string, typeof found.words>();
   for (const w of found.words) {
     const key = String(w.word_type_vi || 'Từ vựng liên quan');
